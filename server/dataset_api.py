@@ -21,7 +21,7 @@ from trainer.captions import (
 )
 from trainer.config import DEFAULT_CAPTION, DEFAULT_LYRICS
 from trainer.dataset_quality import trigger_values
-from trainer.paths import DATASETS_DIR, load_settings
+from trainer.paths import load_settings, public_path, resolve_app_path
 
 router = APIRouter(prefix='/api/datasets', tags=['datasets'])
 
@@ -38,10 +38,7 @@ AUDIO_TYPES = {
 
 def datasets_root() -> Path:
     settings = load_settings()
-    root = Path(settings.get('datasets_dir') or DATASETS_DIR)
-    if not root.is_absolute():
-        from trainer.paths import APP_ROOT
-        root = APP_ROOT / root
+    root = resolve_app_path(settings.get('datasets_dir'), default='./datasets')
     root.mkdir(parents=True, exist_ok=True)
     return root.resolve()
 
@@ -118,7 +115,7 @@ def list_datasets():
         triggers = trigger_values(metas)
         items.append({
             'name': folder.name,
-            'path': str(folder),
+            'path': public_path(folder),
             'clips': len(clips),
             'trigger': triggers[0] if triggers else '',
             'triggers': triggers,
@@ -126,7 +123,7 @@ def list_datasets():
             'missing_captions': sum(1 for meta in metas if not meta.get('caption')),
             'missing_lyrics': sum(1 for meta in metas if not meta.get('lyrics')),
         })
-    return {'root': str(root), 'datasets': items}
+    return {'root': public_path(root), 'datasets': items}
 
 
 @router.post('')
@@ -136,7 +133,7 @@ def create_dataset(payload: dict):
     if folder.exists():
         raise HTTPException(409, f'Dataset {name} already exists')
     folder.mkdir(parents=True)
-    return {'name': name, 'path': str(folder), 'clips': 0}
+    return {'name': name, 'path': public_path(folder), 'clips': 0}
 
 
 @router.delete('/{name}')
@@ -158,7 +155,7 @@ def get_dataset(name: str):
     total = sum(c['duration'] or 0 for c in clips)
     return {
         'name': name,
-        'path': str(folder),
+        'path': public_path(folder),
         'clips': clips,
         'count': len(clips),
         'total_seconds': round(total, 1),
@@ -338,4 +335,4 @@ def reveal_dataset(name: str):
         os.startfile(folder)  # noqa: S606
     else:
         os.system(f'xdg-open "{folder}"')  # noqa: S605
-    return {'ok': True, 'path': str(folder)}
+    return {'ok': True, 'path': public_path(folder)}

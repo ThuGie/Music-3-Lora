@@ -25,6 +25,7 @@ from trainer.paths import (
     job_json_path,
     job_output_dir,
     load_settings,
+    resolve_app_path,
     save_settings,
 )
 from trainer.install_comfy import install_comfy_artifacts
@@ -261,7 +262,7 @@ def download_models(payload: dict | None = None):
 @app.get('/api/jobs')
 def list_jobs():
     settings = load_settings()
-    folder = Path(settings.get('jobs_dir'))
+    folder = resolve_app_path(settings.get('jobs_dir'), default='./jobs')
     folder.mkdir(parents=True, exist_ok=True)
     jobs = []
     for path in sorted(folder.glob('*.json')):

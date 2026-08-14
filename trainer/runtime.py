@@ -10,7 +10,7 @@ from pathlib import Path
 
 from trainer.config import JobConfig, save_job_config
 from trainer.cuda_gc import empty_cuda
-from trainer.paths import job_json_path, job_output_dir, load_settings
+from trainer.paths import job_json_path, job_output_dir, load_settings, public_path, resolve_app_path
 from trainer.preprocess import preprocess
 from trainer.train import train
 
@@ -142,7 +142,9 @@ class JobRunner:
             name = config.job.name
             out = job_output_dir(name)
             out.mkdir(parents=True, exist_ok=True)
-            config.job.output_path = str(out)
+            config.job.output_path = public_path(out)
+            if config.dataset.folder:
+                config.dataset.folder = public_path(config.dataset.folder)
             save_job_config(config, job_json_path(name))
             self.state.update({
                 'name': name,
@@ -214,6 +216,9 @@ class JobRunner:
 
     def _run(self, config: JobConfig) -> None:
         name = config.job.name
+        config.job.output_path = str(resolve_app_path(config.job.output_path or job_output_dir(name)))
+        if config.dataset.folder:
+            config.dataset.folder = str(resolve_app_path(config.dataset.folder))
         train_started = None
         step_times: list[float] = []
         last_sample_seconds = 0.0

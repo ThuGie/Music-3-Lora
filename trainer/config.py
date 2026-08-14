@@ -10,6 +10,7 @@ import yaml
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from trainer.keys import DAV_SAMPLE_RATE, DEFAULT_LORA_TARGETS
+from trainer.paths import public_path, resolve_app_path
 
 
 DEFAULT_CAPTION = (
@@ -211,9 +212,15 @@ class JobConfig(BaseModel):
         if not self.model.dav_encoder_path:
             self.model.dav_encoder_path = settings.get('dav_encoder_path', '')
         if not self.job.output_path:
-            self.job.output_path = str(Path(settings.get('output_dir', 'output')) / 'jobs' / self.job.name)
+            out = resolve_app_path(settings.get('output_dir'), default='./output') / 'jobs' / self.job.name
+            self.job.output_path = public_path(out)
+        else:
+            self.job.output_path = public_path(self.job.output_path)
         if not self.dataset.folder:
-            self.dataset.folder = str(Path(settings.get('datasets_dir', 'datasets')) / self.job.name)
+            folder = resolve_app_path(settings.get('datasets_dir'), default='./datasets') / self.job.name
+            self.dataset.folder = public_path(folder)
+        else:
+            self.dataset.folder = public_path(self.dataset.folder)
         return self
 
 

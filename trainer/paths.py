@@ -15,6 +15,7 @@ OUTPUT_DIR = APP_ROOT / 'output'
 UI_DIR = APP_ROOT / 'ui'
 WORKFLOWS_DIR = APP_ROOT / 'workflows'
 
+# App-owned folders stay repo-relative in JSON/UI. Never default to C:\\Users\\...
 DEFAULT_SETTINGS = {
     'models_root': '',
     'music3_root': '',
@@ -25,9 +26,9 @@ DEFAULT_SETTINGS = {
     'lora_copy_dir': '',
     'workflows_copy_dir': '',
     'custom_nodes_dir': '',
-    'datasets_dir': str(DATASETS_DIR),
-    'output_dir': str(OUTPUT_DIR),
-    'jobs_dir': str(JOBS_DIR),
+    'datasets_dir': './datasets',
+    'output_dir': './output',
+    'jobs_dir': './jobs',
     'ui_port': 8676,
     'ui_token': '',
     'notify_webhook_url': '',
@@ -120,6 +121,47 @@ def find_dav_encoder(extra_roots: list[Path] | None = None) -> Path | None:
     return None
 
 
+APP_DIR_KEYS = ('datasets_dir', 'output_dir', 'jobs_dir')
+
+
+def resolve_app_path(value: str | Path | None, *, default: str | Path | None = None) -> Path:
+    """Resolve a stored path against the repo root. Relative values never depend on cwd."""
+    raw = str(value if value not in (None, '') else (default or '')).strip()
+    if not raw:
+        return APP_ROOT
+    path = Path(raw)
+    if not path.is_absolute():
+        path = APP_ROOT / path
+    return path
+
+
+def public_path(value: str | Path | None) -> str:
+    """Show app-owned paths as ./datasets/foo, not C:\\Users\\..."""
+    if value in (None, ''):
+        return ''
+    path = Path(str(value).strip())
+    try:
+        absolute = path.resolve() if path.is_absolute() else (APP_ROOT / path).resolve()
+        rel = absolute.relative_to(APP_ROOT.resolve())
+    except ValueError:
+        return str(path)
+    posix = rel.as_posix()
+    return './' + posix if posix not in {'.', ''} else '.'
+
+
+def relativize_app_setting(value: str | None, default: str) -> str:
+    raw = str(value or '').strip() or default
+    path = Path(raw)
+    if not path.is_absolute():
+        posix = raw.replace('\\', '/').lstrip('./')
+        return './' + posix if posix else default
+    try:
+        rel = path.resolve().relative_to(APP_ROOT.resolve()).as_posix()
+        return './' + rel if rel not in {'.', ''} else default
+    except ValueError:
+        return raw
+
+
 def resolve_model_paths(settings: dict[str, Any]) -> dict[str, Any]:
     extra = []
     models_root = settings.get('models_root')
@@ -166,6 +208,8 @@ def load_settings() -> dict[str, Any]:
         }
         data = merged
     before = json.dumps(data, sort_keys=True)
+    for key in APP_DIR_KEYS:
+        data[key] = relativize_app_setting(data.get(key), DEFAULT_SETTINGS[key])
     data = resolve_model_paths(data)
     if json.dumps(data, sort_keys=True) != before:
         save_settings(data)
@@ -174,14 +218,17 @@ def load_settings() -> dict[str, Any]:
 
 def save_settings(settings: dict[str, Any]) -> None:
     ensure_dirs()
-    SETTINGS_PATH.write_text(json.dumps(settings, indent=2), encoding='utf-8')
+    payload = dict(settings)
+    for key in APP_DIR_KEYS:
+        payload[key] = relativize_app_setting(payload.get(key), DEFAULT_SETTINGS[key])
+    SETTINGS_PATH.write_text(json.dumps(payload, indent=2), encoding='utf-8')
 
 
 def job_json_path(name: str) -> Path:
     settings = load_settings()
-    return Path(settings.get('jobs_dir', JOBS_DIR)) / f'{name}.json'
+    return resolve_app_path(settings.get('jobs_dir'), default='./jobs') / f'{name}.json'
 
 
 def job_output_dir(name: str) -> Path:
     settings = load_settings()
-    return Path(settings.get('output_dir', OUTPUT_DIR)) / 'jobs' / name
+    return resolve_app_path(settings.get('output_dir'), default='./output') / 'jobs' / name
