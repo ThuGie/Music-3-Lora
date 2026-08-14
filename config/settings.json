@@ -1,0 +1,21 @@
+{
+  "models_root": "E:\\Comfy-Desktop\\ComfyUI-Shared\\models",
+  "music3_root": "",
+  "dit_path": "E:\\Comfy-Desktop\\ComfyUI-Shared\\models\\diffusion_models\\minimax_music3_dit_fp16.safetensors",
+  "text_encoder_path": "E:\\Comfy-Desktop\\ComfyUI-Shared\\models\\text_encoders\\minimax_music3_text_encoder_pruned_int8_convrot.safetensors",
+  "vae_path": "E:\\Comfy-Desktop\\ComfyUI-Shared\\models\\vae\\minimax_music3_dav.safetensors",
+  "dav_encoder_path": "E:\\Comfy-Desktop\\ComfyUI-Shared\\models\\vae\\dav.pth",
+  "lora_copy_dir": "E:\\Comfy-Desktop\\ComfyUI-Shared\\models\\loras\\minimax_music3",
+  "workflows_copy_dir": "E:\\ComfyUI2\\user\\default\\workflows",
+  "custom_nodes_dir": "E:\\ComfyUI2\\custom_nodes",
+  "datasets_dir": "datasets",
+  "output_dir": "output",
+  "jobs_dir": "jobs",
+  "ui_port": 8676,
+  "ui_token": "",
+  "model_urls": {
+    "dit": "https://huggingface.co/Comfy-Org/MiniMax-Music-3/resolve/main/diffusion_models/minimax_music3_dit_fp16.safetensors",
+    "text_encoder": "https://huggingface.co/Comfy-Org/MiniMax-Music-3/resolve/main/text_encoders/minimax_music3_text_encoder_pruned_int8_convrot.safetensors",
+    "vae": "https://huggingface.co/Comfy-Org/MiniMax-Music-3/resolve/main/vae/minimax_music3_dav.safetensors"
+  }
+}
