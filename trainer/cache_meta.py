@@ -25,6 +25,18 @@ def _sha1_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def audio_fingerprint_changed(old: dict | None, fp: dict) -> bool:
+    if not old:
+        return True
+    return old.get('mtime') != fp['mtime'] or old.get('size') != fp['size']
+
+
+def sidecar_fingerprint_changed(old: dict | None, fp: dict) -> bool:
+    if not old:
+        return False
+    return (old.get('sidecar_sha1') or '') != (fp.get('sidecar_sha1') or '')
+
+
 def file_fingerprint(audio_path: Path) -> dict:
     audio_path = Path(audio_path)
     stat = audio_path.stat()
@@ -361,7 +373,7 @@ def cache_status(
             resolved = fp['audio']
             old = old_by_path.get(resolved) or old_files.get(path.name)
             recs = [r for r in (grouped.get(resolved) or grouped.get(str(path)) or []) if latents_exist(r)]
-            if not old or old.get('mtime') != fp['mtime'] or old.get('size') != fp['size'] or old.get('sidecar_sha1') != fp['sidecar_sha1']:
+            if audio_fingerprint_changed(old, fp):
                 dirty.append(path)
                 continue
             sp = song_progress.get(resolved) or {}
@@ -409,9 +421,11 @@ def cache_status(
         resolved = fp['audio']
         old = old_by_path.get(resolved) or old_files.get(path.name)
         records = grouped.get(resolved) or grouped.get(str(path)) or []
-        if not old or old.get('mtime') != fp['mtime'] or old.get('size') != fp['size'] or old.get('sidecar_sha1') != fp['sidecar_sha1']:
+        if audio_fingerprint_changed(old, fp):
             dirty.append(path)
             continue
+        if sidecar_fingerprint_changed(old, fp):
+            text_dirty = True
         if not records or not all(latents_exist(r) for r in records):
             dirty.append(path)
             continue

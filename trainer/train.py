@@ -171,6 +171,11 @@ def _load_best_meta(path: Path) -> dict | None:
 
 
 def train(config: JobConfig, log=print, on_metrics=None, on_progress=None, should_stop=lambda: False, should_force_sample=lambda: False) -> Path:
+    if not config.train.cache_text_embeddings:
+        raise ValueError(
+            'cache_text_embeddings must stay on. The DiT cannot share VRAM with Hybrid-LM; '
+            'train from the text cache built during preprocess.'
+        )
     cache = Path(config.job.output_path) / 'cache'
     manifest_path = cache / 'manifest.json'
     if not manifest_path.exists():

@@ -60,6 +60,23 @@ class TrainingContractTests(unittest.TestCase):
             aligned = align_uncond(torch.zeros(400, 4), 500)
             self.assertEqual(tuple(aligned.shape), (1, 500, 4))
 
+    def test_sidecar_edit_is_not_an_audio_change(self):
+        from trainer.cache_meta import audio_fingerprint_changed, sidecar_fingerprint_changed
+        old = {'mtime': 1, 'size': 10, 'sidecar_sha1': 'aaa'}
+        same_audio = {'mtime': 1, 'size': 10, 'sidecar_sha1': 'bbb'}
+        self.assertFalse(audio_fingerprint_changed(old, same_audio))
+        self.assertTrue(sidecar_fingerprint_changed(old, same_audio))
+        self.assertTrue(audio_fingerprint_changed(old, {'mtime': 2, 'size': 10, 'sidecar_sha1': 'aaa'}))
+
+    def test_cache_text_embeddings_cannot_be_turned_off(self):
+        from trainer.train import train
+        cfg = JobConfig.model_validate({
+            'job': {'name': 'x', 'device': 'cpu', 'output_path': '.'},
+            'train': {'cache_text_embeddings': False},
+        })
+        with self.assertRaisesRegex(ValueError, 'cache_text_embeddings'):
+            train(cfg, log=lambda _msg: None)
+
     def test_python_rng_is_saved_and_restored(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'train_state.pt'

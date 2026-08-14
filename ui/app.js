@@ -1924,14 +1924,14 @@ async function saveJob () {
 
 const APP_ABOUT = {
   name: 'MiniMax Music 3 LoRA',
-  version: '1.5.1',
+    version: '1.5.2',
   date: '2026-08-14',
   blurb: 'Local fp16 DiT LoRA trainer. Does not import ComfyUI Python. MIT.',
   changes: [
     'Live reopens after done / stopped / error so you can still read the chart, console, and samples.',
     'start.bat quotes PYTHONPATH (repo path has a space), skips pip when the venv is ready, and waits for the UI before opening the browser.',
     'Job names are sanitized like dataset names so they cannot escape jobs/ or output/jobs/.',
-    'README GPU list, VRAM bench, screenshots, and a single gradient-checkpointing tooltip.',
+    'Caption-only sidecar edits rebuild text, not DAV. cache_text_embeddings cannot be turned off. Delete job warns that cache and LoRAs go too.',
     'Default chunks are 16s tiles (2s overlap). DAV and Hybrid-LM encode the full tile so training is not stuck on the first 16s of a 45s window.',
     'Text cache fingerprints full-chunk span. Short or crop-capped cond files are rebuilt; changing crop no longer forces a DAV redo.',
     'Mid-train CFG uses sample_uncond.pt encoded at sample duration, not the shorter train uncond.',
@@ -2138,7 +2138,7 @@ document.getElementById('jobs-list').addEventListener('click', async (ev) => {
       await refreshJobs()
     }
     if (btn.dataset.act === 'delete') {
-      if (!confirm('Delete ' + name + '?')) return
+      if (!confirm('Delete job ' + name + '? This removes its JSON, DAV/text cache, LoRAs, logs, and sample WAVs.')) return
       await api('/api/jobs/' + encodeURIComponent(name), { method: 'DELETE' })
       await refreshJobs()
     }

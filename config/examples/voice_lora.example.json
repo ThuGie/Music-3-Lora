@@ -32,7 +32,7 @@
     "ignore_if_contains": []
   },
   "train": {
-    "steps": 800,
+    "steps": 3000,
     "epochs": null,
     "batch_size": 1,
     "gradient_accumulation": 4,

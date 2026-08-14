@@ -1,7 +1,7 @@
 job:
   name: voice_lora
   device: cuda
-  output_path: ""
+  output_path: output/jobs/voice_lora
 
 trigger:
   word: myvoice
@@ -13,9 +13,9 @@ trigger:
     Arrangement: follow the reference recording.
 
 dataset:
-  folder: ""
+  folder: datasets/my_voice
   sample_rate: 44100
-  chunk_seconds: 45
+  chunk_seconds: 16
   chunk_overlap_seconds: 2
   caption_dropout_rate: 0.05
   shuffle: true
@@ -37,41 +37,35 @@ network:
     - to_out
     - ff.ff.0.proj
     - ff.ff.2
-  only_if_contains: []
-  ignore_if_contains: []
 
 train:
   steps: 3000
-  epochs: null
   batch_size: 1
   gradient_accumulation: 4
   learning_rate: 0.0001
   lr_scheduler: constant
   warmup_steps: 0
   optimizer: adamw8bit
-  weight_decay: 0.01
-  max_grad_norm: 1.0
   dtype: bf16
   gradient_checkpointing: true
   cache_text_embeddings: true
-  unload_text_encoder: true
-  noise_scheduler: flowmatch
-  timestep_sampling: sigmoid
-  seed: 42
-  resume_from: ""
+  train_crop_seconds: 16
+  crop_coverage: true
+  auto_resume: true
 
 save:
-  every_n_steps: 250
+  every_n_steps: 50
   max_checkpoints: 4
   dtype: bf16
   copy_to_comfy: true
+  keep_best: true
+  best_metric: train_ma
 
 sample:
-  every_n_steps: 250
-  skip_first: false
-  force_first: true
+  every_n_steps: 100
+  sample_first: false
   disable: false
-  duration_seconds: 20
+  duration_seconds: 16
   cfg: 1.7
   sampler_steps: 30
   seed: 1234
@@ -89,13 +83,9 @@ sample:
         [Chorus]
         This is how I sound
 
-model:
-  dit_path: ""
-  text_encoder_path: ""
-  vae_path: ""
-  dav_encoder_path: ""
-  low_vram: false
-
-logging:
-  every_n_steps: 10
-  tensorboard: false
+preprocess:
+  dav_window_seconds: 0
+  dav_invert_steps: 24
+  allow_cpu_overflow: false
+  target_vram_fraction: 0.75
+  text_offload: auto
