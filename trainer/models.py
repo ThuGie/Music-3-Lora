@@ -106,6 +106,6 @@ def ensure_music3_models(log=print, keys=None) -> dict:
         if dest.exists():
             log(f'{spec["label"]} OK: {dest}')
             continue
-        log(f'{spec["label"]} not found at {dest}. Searching Comfy-Desktop shared models...')
+        log(f'{spec["label"]} not found at {dest}. Searching models_root / common ComfyUI paths...')
         download_one(key, log=log)
     return model_status()

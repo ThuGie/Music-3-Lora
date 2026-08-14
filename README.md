@@ -2,6 +2,16 @@
 
 Standalone local trainer with an [Ostris AI Toolkit](https://github.com/ostris/ai-toolkit)-style web UI. Drop in audio, caption it, train a LoRA on ComfyUI’s **MiniMax Music 3 fp16 DiT**, and load the result with stock `LoraLoader`.
 
+![Jobs](docs/screenshots/jobs.png)
+
+## Features
+
+- **Datasets** — create folders, drop audio, edit captions / lyrics / trigger in the browser
+- **Jobs** — guided form + Advanced JSON, presets for speed / quality / 12 GB cards
+- **Live Run** — loss chart, VRAM, console, mid-train sample WAVs (open from Jobs while training)
+- **Comfy-ready exports** — `lora_down` / `lora_up` keys; optional auto-copy into your Comfy `loras/` folder
+- **Auto-resume** — continues from `train_state.pt` + latest LoRA after Stop
+
 ## Requirements
 
 - Windows + NVIDIA GPU (CUDA)
@@ -16,16 +26,18 @@ Standalone local trainer with an [Ostris AI Toolkit](https://github.com/ostris/a
 3. Open [http://127.0.0.1:8676](http://127.0.0.1:8676)
 4. **Settings** → set **models root** (your Comfy `models` folder) and optional LoRA / workflow copy dirs
 5. **Datasets** → create a folder, add audio, edit captions
-6. **New Job** → pick the dataset, save, then **Start** from Jobs (Live Run opens from there while training)
+6. **New Job** → pick the dataset, save, then **Start** from Jobs (use **Live** while training)
 
 ### Low disk on C:
 
-By default the venv is project-local `.venv`. To put it on another drive:
+By default `start.bat` uses a project-local `.venv`. To put the venv on another drive, either:
 
 ```bat
 set MINIMAX_VENV_DIR=D:\venvs\MiniMax-Music3-LoRA
 start.bat
 ```
+
+or copy `start.local.example.bat` → `start.local.bat`, edit the path, and run that (gitignored).
 
 ### Weights
 
@@ -42,6 +54,8 @@ This app does **not** import ComfyUI Python — text conditioning loads the Hybr
 Copy `config/settings.example.json` → `config/settings.json` if you want a starter file (the UI also writes settings on first run).
 
 ## Datasets
+
+![Datasets](docs/screenshots/datasets.png)
 
 Use the **Datasets** page (not only a folder path on the job):
 
@@ -78,11 +92,15 @@ Chorus
 
 ## Jobs & Live Run
 
+![New Job](docs/screenshots/new-job.png)
+
 - **Jobs** — status, Start / Stop / Open / Live / Dataset / Clone / Delete  
   - **Live** is enabled only while that job is running  
   - **Start** / **Stop** follow job state
 - **New Job** — guided form + Advanced JSON; presets: Speed (16s crop), Quality (full + EMA), 12GB safe
 - **Live Run** — opened from Jobs (not the sidebar): loss chart, VRAM, console, mid-train samples, Force Sample, best LoRA
+
+![Live Run](docs/screenshots/live-run.png)
 
 Training **auto-resumes** from `train_state.pt` + latest LoRA after Stop (checkpoints also save every N steps).
 
@@ -124,14 +142,6 @@ Fallback node pack: `comfy_nodes/ComfyUI-MiniMax-Music3-LoRA` (only if stock `Lo
 ```
 
 Checks that the fp16 DiT has `to_qkv` and whether the DAV file includes encoder keys.
-
-## Publish / contribute
-
-Personal `config/settings.json`, `jobs/*.json`, `output/`, and audio/weights are gitignored. Do not commit machine-specific paths.
-
-```bat
-gh repo create MiniMax-Music3-LoRA --public --source=. --remote=origin --push
-```
 
 ## License
 
