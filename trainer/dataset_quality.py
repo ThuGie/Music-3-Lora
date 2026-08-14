@@ -58,7 +58,7 @@ def summarize_dataset(
     metas: list[dict],
     *,
     durations: list[float] | None = None,
-    chunk_seconds: float = 45.0,
+    chunk_seconds: float = 16.0,
     overlap_seconds: float = 2.0,
     crop_seconds: float = 16.0,
 ) -> tuple[dict, list[str]]:
@@ -95,6 +95,11 @@ def summarize_dataset(
         warnings.append(
             'Only one audio file is present. This is useful for a smoke test, not a '
             'reliable voice-identity LoRA.'
+        )
+    if 0 < crop_seconds < chunk_seconds:
+        warnings.append(
+            f'Text encodes the full {chunk_seconds:g}s tile; train randomly crops {crop_seconds:g}s. '
+            f'For a faster cache, set chunk_seconds to {crop_seconds:g}.'
         )
     if crop_seconds <= 0 and chunk_seconds >= 30:
         warnings.append(

@@ -64,6 +64,8 @@ def settings_fingerprint(config: JobConfig, trigger_word: str) -> dict:
         'sample_seed': int(config.sample.seed),
         'dav_window_seconds': float(config.preprocess.dav_window_seconds),
         'dav_invert_steps': int(config.preprocess.dav_invert_steps),
+        # Old caches capped Hybrid-LM to train_crop (prefix of a longer DAV tile).
+        'text_span': 'full_chunk',
     }
 
 
@@ -77,6 +79,7 @@ _FINGERPRINT_DEFAULTS = {
     'dav_window_seconds': 0.0,
     'dav_invert_steps': 24,
     'dav_encoder_path': '',
+    'text_span': 'crop_cap',
 }
 
 # Audio/DAV-only knobs: changing these rebuilds latents but captions are unchanged,
@@ -154,6 +157,48 @@ def conds_exist(record: dict) -> bool:
     return Path(record.get('cond') or '').exists()
 
 
+def expected_audio_frames(seconds: float) -> int:
+    from trainer.keys import AUDIO_FRAMES_PER_SECOND
+    return max(1, int(round(float(seconds or 0.0) * AUDIO_FRAMES_PER_SECOND)))
+
+
+def tensor_time_frames(path: Path) -> int:
+    """Return the Hybrid-LM time axis length stored in a .pt cond/uncond file."""
+    try:
+        import torch
+        payload = torch.load(path, map_location='cpu', weights_only=True)
+        tensor = payload.get('cond', payload) if isinstance(payload, dict) else payload
+        if not hasattr(tensor, 'ndim') or not hasattr(tensor, 'shape'):
+            return 0
+        if tensor.ndim >= 3:
+            return int(tensor.shape[-2])
+        if tensor.ndim == 2:
+            return int(tensor.shape[0])
+        return 0
+    except Exception:
+        return 0
+
+
+def cond_is_complete(record: dict) -> bool:
+    """True when the cached cond covers the DAV tile (not a stale crop-length prefix)."""
+    path = Path(record.get('cond') or '')
+    if not path.exists() or path.stat().st_size <= 0:
+        return False
+    expected = expected_audio_frames(record.get('seconds') or 0)
+    stored = int(record.get('cond_frames') or 0)
+    if stored <= 0:
+        stored = tensor_time_frames(path)
+    return stored >= max(1, expected - 2)
+
+
+def uncond_is_complete(cache: Path, chunk_seconds: float) -> bool:
+    path = Path(cache) / 'uncond.pt'
+    if not path.exists() or path.stat().st_size <= 0:
+        return False
+    expected = expected_audio_frames(chunk_seconds)
+    return tensor_time_frames(path) >= max(1, expected - 2)
+
+
 def write_manifest(
     cache: Path,
     records: list[dict],
@@ -173,8 +218,8 @@ def write_manifest(
         text_complete = bool(
             text_complete
             and dav_complete
-            and (cache / 'uncond.pt').exists()
-            and all(conds_exist(r) for r in records)
+            and uncond_is_complete(cache, config.dataset.chunk_seconds)
+            and all(cond_is_complete(r) for r in records)
         )
     else:
         text_complete = bool(dav_complete)
@@ -208,11 +253,15 @@ def _text_complete(cache: Path, manifest: dict | None, need_cond: bool) -> bool:
         return True
     if not manifest or not manifest.get('records'):
         return False
-    if manifest.get('text_complete') is True and (cache / 'uncond.pt').exists():
-        return all(conds_exist(r) for r in manifest['records'])
-    if not (cache / 'uncond.pt').exists():
+    chunk_seconds = float((manifest.get('fingerprint') or {}).get('chunk_seconds') or 0)
+    if chunk_seconds <= 0:
+        chunk_seconds = max(
+            (float(r.get('seconds') or 0) for r in manifest['records']),
+            default=16.0,
+        )
+    if not uncond_is_complete(cache, chunk_seconds):
         return False
-    return all(conds_exist(r) for r in manifest['records'])
+    return all(cond_is_complete(r) for r in manifest['records'])
 
 
 def cache_status(
@@ -288,7 +337,7 @@ def cache_status(
         }
 
     # Text-encoder / seed changes only need text re-cache; keep DAV.
-    text_rebuild_keys = ('text_encoder_path', 'cache_text_embeddings', 'seed')
+    text_rebuild_keys = ('text_encoder_path', 'cache_text_embeddings', 'seed', 'text_span')
     text_settings_changed = any(
         not _fingerprint_value_equal(old_settings, settings, key)
         for key in text_rebuild_keys
@@ -371,15 +420,21 @@ def cache_status(
         if total > 0 and len(records) < total:
             dirty.append(path)
             continue
-        if need_cond and not all(conds_exist(r) for r in records):
+        if need_cond and not all(cond_is_complete(r) for r in records):
             text_dirty = True
         clean.append(path)
 
+    sample_uncond_missing = (
+        need_cond
+        and not bool(config.sample.disable)
+        and not (cache / 'sample_uncond.pt').exists()
+    )
     sample_changed = (
         old_settings.get('sample_prompts_sha1') != settings.get('sample_prompts_sha1')
         or old_settings.get('sample_duration') != settings.get('sample_duration')
         or old_settings.get('sample_seed') != settings.get('sample_seed')
         or old_settings.get('sample_disable') != settings.get('sample_disable')
+        or sample_uncond_missing
     )
 
     if not dirty and text_dirty:

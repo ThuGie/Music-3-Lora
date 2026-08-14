@@ -96,7 +96,7 @@ Chorus
 
 Use **5–10 varied full songs** from the same singer when possible. One song is a smoke test and usually teaches arrangement or performance memorization rather than a robust identity. If full songs are unavailable, use **5–20 manually cut clips of 20–60 seconds**, and set the same `source_group` in each sidecar when several cuts came from one recording. This lets holdout validation keep related cuts together.
 
-The default recipe uses 45-second cache chunks and randomized 16-second training crops. Keep captions consistent, include the same trigger in every clip, and put that exact literal in **Vocal Details** at inference. For a mixed song, enable vocal-forward preprocessing only when you accept its extra dependency and artifacts; isolated vocal stems are preferable.
+The default recipe uses **16-second overlapping tiles** (2s overlap) with a matching 16-second train crop, so the whole song is used instead of the first 16s of a 45s window. Keep captions consistent, include the same trigger in every clip, and put that exact literal in **Vocal Details** at inference. For a mixed song, enable vocal-forward preprocessing only when you accept its extra dependency and artifacts; isolated vocal stems are preferable.
 
 ## Jobs & Live Run
 
@@ -105,7 +105,7 @@ The default recipe uses 45-second cache chunks and randomized 16-second training
 - **Jobs** — status, Start / Stop / Open / Live / Dataset / Clone / Delete  
   - **Live** is enabled only while that job is running  
   - **Start** / **Stop** follow job state
-- **New Job** — guided form + Advanced JSON; GPU VRAM dropdown; presets: Voice identity, Speed (16s crop), Quality (full + EMA)
+- **New Job** — guided form + Advanced JSON; GPU VRAM dropdown; presets: Voice identity, Speed (16s tiles), Quality (45s chunks + EMA)
 - **Live Run** — opened from Jobs (not the sidebar): loss chart, VRAM, console, mid-train samples, Force Sample, best LoRA
 
 ![Live Run](docs/screenshots/live-run.png)
@@ -119,11 +119,12 @@ Solid starting point (Speed-style):
 - LoRA rank / alpha **32**
 - **adamw8bit**, LR **1e-4**, constant schedule
 - batch 1, grad accum **4**, bf16, gradient checkpointing
-- **train_crop_seconds: 16** + crop coverage
+- **16s overlapping tiles** (`chunk_seconds: 16`, 2s overlap) + **train_crop_seconds: 16** so the whole song is trained, not a prefix of a 45s window
+- text cache encodes the **full tile**; changing crop does not rebuild DAV
 - use the **Voice identity** preset when you have at least 3 source groups; it enables group-aware 20% holdout validation
 - keep_best on train MA, or on holdout when the preset has a valid group split
 
-Optional: Quality preset (full crop, EMA 0.999, cosine + warmup), or holdout validation when you have several chunks.
+Optional: Quality preset (45s chunks, full crop, EMA 0.999, cosine + warmup), or holdout validation when you have several chunks.
 
 Example job template: [`config/examples/voice_lora.example.json`](config/examples/voice_lora.example.json).
 

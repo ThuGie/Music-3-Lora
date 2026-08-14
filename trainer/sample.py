@@ -11,6 +11,34 @@ from trainer.flow import flow_euler_sample
 from trainer.keys import DAV_SAMPLE_RATE, seconds_to_latent_frames
 
 
+def align_uncond(uncond: torch.Tensor, frames: int) -> torch.Tensor:
+    """Match CFG uncond time length to the sample cond (B, T, D)."""
+    if uncond.ndim == 2:
+        uncond = uncond.unsqueeze(0)
+    if uncond.shape[1] == frames:
+        return uncond
+    stretched = torch.nn.functional.interpolate(
+        uncond.transpose(1, 2),
+        size=frames,
+        mode='linear',
+        align_corners=False,
+    )
+    return stretched.transpose(1, 2)
+
+
+def load_cfg_uncond(cache_dir: Path, cond_frames: int):
+    """Prefer sample_uncond.pt (encoded at sample duration) over train uncond.pt."""
+    cache = Path(cache_dir)
+    sample_path = cache / 'sample_uncond.pt'
+    train_path = cache / 'uncond.pt'
+    path = sample_path if sample_path.exists() else train_path
+    if not path.exists():
+        return None
+    payload = torch.load(path, map_location='cpu', weights_only=True)
+    tensor = payload.get('cond', payload) if isinstance(payload, dict) else payload
+    return align_uncond(tensor, cond_frames)
+
+
 @torch.inference_mode()
 def generate_samples(model, dav, cache_dir: Path, sample_cfg, step: int, device: str, dtype, log=print, on_progress=None):
     if sample_cfg.disable:
@@ -23,8 +51,6 @@ def generate_samples(model, dav, cache_dir: Path, sample_cfg, step: int, device:
 
     out_dir = Path(cache_dir).parent / 'samples' / f'step_{step:06d}'
     out_dir.mkdir(parents=True, exist_ok=True)
-    uncond_path = Path(cache_dir) / 'uncond.pt'
-    uncond = torch.load(uncond_path, map_location='cpu', weights_only=True) if uncond_path.exists() else None
 
     latent_frames = seconds_to_latent_frames(sample_cfg.duration_seconds)
     saved = []
@@ -65,10 +91,12 @@ def generate_samples(model, dav, cache_dir: Path, sample_cfg, step: int, device:
             generator=generator,
         )
         uncond_b = None
-        if uncond is not None and sample_cfg.cfg != 1.0:
-            uncond_b = uncond.to(device=device, dtype=sample_dtype)
-            if uncond_b.ndim == 2:
-                uncond_b = uncond_b.unsqueeze(0)
+        if sample_cfg.cfg != 1.0:
+            uncond_b = load_cfg_uncond(cache_dir, int(cond.shape[1]))
+            if uncond_b is not None:
+                uncond_b = uncond_b.to(device=device, dtype=sample_dtype)
+                if uncond_b.ndim == 2:
+                    uncond_b = uncond_b.unsqueeze(0)
         if on_progress:
             on_progress({
                 'message': f'Sampling at step {step}',

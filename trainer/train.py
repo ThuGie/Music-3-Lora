@@ -47,7 +47,8 @@ def _random_crop_pair(
         return latent, cond
     lat_len = int(latent.shape[-1])
     cond_len = int(cond.shape[1])
-    # A shorter cond (e.g. 16s text on a 45s DAV chunk) only covers the prefix.
+    # Stale caches may have a shorter cond (crop-capped text on a longer DAV tile).
+    # Clamp to the prefix those conds actually cover; full-chunk text skips this.
     cond_lat = int(latent_length(cond_len))
     if cond_lat > 0:
         lat_len = min(lat_len, cond_lat)

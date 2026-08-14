@@ -14,7 +14,51 @@ from trainer.train import _recommended_lora
 
 class TrainingContractTests(unittest.TestCase):
     def test_new_jobs_use_voice_identity_crop_default(self):
-        self.assertEqual(JobConfig().train.train_crop_seconds, 16.0)
+        cfg = JobConfig()
+        self.assertEqual(cfg.train.train_crop_seconds, 16.0)
+        self.assertEqual(cfg.dataset.chunk_seconds, 16.0)
+        self.assertEqual(cfg.sample.duration_seconds, 16.0)
+
+    def test_text_encode_uses_full_chunk_not_crop(self):
+        from trainer.preprocess import _text_encode_seconds
+        cfg = JobConfig.model_validate({
+            'dataset': {'chunk_seconds': 45.0},
+            'train': {'train_crop_seconds': 16.0},
+        })
+        self.assertEqual(_text_encode_seconds(cfg, 45.0), 45.0)
+        self.assertEqual(_text_encode_seconds(cfg, 12.0), 12.0)
+
+    def test_text_span_fingerprint_rebuilds_crop_capped_cache(self):
+        from trainer.cache_meta import _fingerprint_value_equal, settings_fingerprint
+        cfg = JobConfig()
+        current = settings_fingerprint(cfg, 'myvoice')
+        self.assertEqual(current['text_span'], 'full_chunk')
+        old = {k: v for k, v in current.items() if k != 'text_span'}
+        self.assertFalse(_fingerprint_value_equal(old, current, 'text_span'))
+
+    def test_short_cond_is_treated_as_incomplete(self):
+        from trainer.cache_meta import cond_is_complete
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / '00000.pt'
+            torch.save(torch.zeros(400, 8), path)
+            self.assertFalse(cond_is_complete({'cond': str(path), 'seconds': 45.0}))
+            self.assertTrue(cond_is_complete({'cond': str(path), 'seconds': 16.0}))
+            self.assertFalse(cond_is_complete({
+                'cond': str(path),
+                'seconds': 45.0,
+                'cond_frames': 400,
+            }))
+
+    def test_sample_cfg_prefers_sample_uncond_duration(self):
+        from trainer.sample import align_uncond, load_cfg_uncond
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp)
+            torch.save(torch.zeros(400, 4), cache / 'uncond.pt')
+            torch.save(torch.zeros(500, 4), cache / 'sample_uncond.pt')
+            loaded = load_cfg_uncond(cache, 500)
+            self.assertEqual(tuple(loaded.shape), (1, 500, 4))
+            aligned = align_uncond(torch.zeros(400, 4), 500)
+            self.assertEqual(tuple(aligned.shape), (1, 500, 4))
 
     def test_python_rng_is_saved_and_restored(self):
         with tempfile.TemporaryDirectory() as tmp:

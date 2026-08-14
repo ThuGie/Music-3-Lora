@@ -11,7 +11,7 @@
   "dataset": {
     "folder": "datasets/my_voice",
     "sample_rate": 44100,
-    "chunk_seconds": 45.0,
+    "chunk_seconds": 16.0,
     "chunk_overlap_seconds": 2.0,
     "caption_dropout_rate": 0.05,
     "shuffle": true,
@@ -81,7 +81,7 @@
     "every_n_steps": 100,
     "sample_first": false,
     "disable": false,
-    "duration_seconds": 15.0,
+    "duration_seconds": 16.0,
     "cfg": 1.7,
     "sampler_steps": 30,
     "seed": 1234,

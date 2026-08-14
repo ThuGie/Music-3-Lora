@@ -14,10 +14,12 @@ import torch
 from trainer.audio import audio_duration, chunk_waveform, list_audio_files, load_audio, normalize_audio, try_demucs_vocals
 from trainer.cache_meta import (
     cache_status,
+    cond_is_complete,
     copy_record_artifacts,
     file_fingerprint,
     records_by_audio,
     settings_fingerprint,
+    uncond_is_complete,
     write_manifest,
 )
 from trainer.captions import (
@@ -67,12 +69,8 @@ def _estimate_chunk_count(audio_seconds: float, chunk_seconds: float, overlap_se
 
 
 def _text_encode_seconds(config: JobConfig, seconds: float) -> float:
-    """Cap Hybrid-LM length to the train crop. Full 45s AR is ~3× a 16s encode."""
-    crop = float(getattr(config.train, 'train_crop_seconds', 0) or 0)
-    sec = max(0.25, float(seconds))
-    if crop > 0:
-        return min(sec, crop)
-    return sec
+    """Encode Hybrid-LM for the full DAV tile so a train crop can land anywhere."""
+    return max(0.25, float(seconds))
 
 
 def _estimate_text_seconds_per_chunk(config: JobConfig) -> float:
@@ -246,17 +244,22 @@ def _encode_text_records(
     targets = [r for r in records if only_indices is None or r['index'] in only_indices]
     pending = []
     cached_n = 0
+    stale_n = 0
     for record in targets:
-        cond_path = Path(record['cond'])
-        if cond_path.exists() and cond_path.stat().st_size > 0:
+        if cond_is_complete(record):
             cached_n += 1
             continue
+        if Path(record['cond']).exists():
+            stale_n += 1
         pending.append(record)
     if cached_n:
         log(f'Reusing {cached_n} cached text cond file(s) — {len(pending)} left to encode')
+    if stale_n:
+        log(f'Re-encoding {stale_n} short/stale cond file(s) (text must cover the full DAV tile)')
     targets = pending
-    need_uncond = not (cache / 'uncond.pt').exists()
-    if not targets and not need_uncond and (not rebuild_samples or config.sample.disable):
+    need_uncond = not uncond_is_complete(cache, float(config.dataset.chunk_seconds))
+    need_sample_uncond = rebuild_samples and not config.sample.disable
+    if not targets and not need_uncond and not need_sample_uncond:
         log('Text cache already complete — skipping Hybrid-LM load')
         progress(phase='text_encode', message='Text cache already complete', progress=92.0)
         return
@@ -411,7 +414,7 @@ def _encode_text_records(
         return on_frame
 
     try:
-        need_uncond = not (cache / 'uncond.pt').exists()
+        need_uncond = not uncond_is_complete(cache, float(config.dataset.chunk_seconds))
         planned: list[tuple[str, int]] = []
         if need_uncond:
             uncond_sec = _text_encode_seconds(config, float(config.dataset.chunk_seconds))
@@ -429,6 +432,7 @@ def _encode_text_records(
                 1,
                 int(round(float(config.sample.duration_seconds) * AUDIO_FRAMES_PER_SECOND)),
             )
+            planned.append(('sample uncond', sample_frames))
             for i, _prompt in enumerate(config.sample.prompts):
                 planned.append((f'sample {i}', sample_frames))
         total_frames = max(1, sum(frames for _, frames in planned))
@@ -517,8 +521,7 @@ def _encode_text_records(
                 f'Text-encoding {label} · ~{encode_sec:.1f}s · {frames_est} frames'
                 + (f' · all text ETA {_fmt_eta(warm_eta)}' if warm_eta is not None else '')
             )
-            cond_path = Path(record['cond'])
-            if cond_path.exists() and cond_path.stat().st_size > 0:
+            if cond_is_complete(record):
                 log(f'  cond {record["index"]} already cached — skip')
                 frames_before += frames_est
                 if eta is not None:
@@ -543,6 +546,7 @@ def _encode_text_records(
                 should_stop=should_stop,
             )
             torch.save(hidden, record['cond'])
+            record['cond_frames'] = int(hidden.shape[0] if hidden.ndim == 2 else hidden.shape[-2])
             log(f'  cond {record["index"]} {tuple(hidden.shape)}')
             frames_before += frames_est
             if eta is not None:
@@ -550,6 +554,35 @@ def _encode_text_records(
 
         if rebuild_samples and not config.sample.disable:
             samples_dir.mkdir(parents=True, exist_ok=True)
+            sample_sec = float(config.sample.duration_seconds)
+            sample_frames = max(1, int(round(sample_sec * AUDIO_FRAMES_PER_SECOND)))
+            if should_stop():
+                raise InterruptedError('stopped')
+            log(
+                f'Encoding sample unconditional (~{sample_sec:.0f}s · {sample_frames} frames) '
+                'so CFG matches mid-train sample duration'
+            )
+            sample_uncond = encoder.encode(
+                '',
+                '',
+                seed=0,
+                duration_seconds=sample_sec,
+                on_progress=_frame_progress(
+                    'sample uncond',
+                    91.0,
+                    1.0,
+                    len(targets),
+                    max(len(targets), 1),
+                    frames_before=frames_before,
+                    encode_frames=sample_frames,
+                    phase_started=phase_started,
+                    total_frames=total_frames,
+                ),
+                should_stop=should_stop,
+            )
+            torch.save(sample_uncond, cache / 'sample_uncond.pt')
+            log(f'  sample uncond {tuple(sample_uncond.shape)}')
+            frames_before += sample_frames
             for i, prompt in enumerate(config.sample.prompts):
                 if should_stop():
                     raise InterruptedError('stopped')
@@ -715,6 +748,14 @@ def preprocess(
     dataset_summary['trigger'] = trigger_word
     for warning in dataset_warnings:
         log(f'Dataset warning: {warning}')
+    crop_sec = float(config.train.train_crop_seconds or 0)
+    chunk_sec = float(config.dataset.chunk_seconds)
+    if 0 < crop_sec < chunk_sec:
+        log(
+            f'Train crop is {crop_sec:g}s inside {chunk_sec:g}s tiles. '
+            'Text encodes the full tile so random crops stay aligned. '
+            f'For a faster cache, set chunk_seconds to {crop_sec:g}.'
+        )
     progress(
         phase='preflight',
         message=(

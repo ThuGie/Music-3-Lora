@@ -37,7 +37,9 @@ class TriggerConfig(BaseModel):
 class DatasetConfig(BaseModel):
     folder: str = ''
     sample_rate: int = DAV_SAMPLE_RATE
-    chunk_seconds: float = 45.0
+    # Overlapping tiles (not a 45s window). DAV + text encode the full tile so
+    # train_crop cannot silently train only the first 16s of a longer chunk.
+    chunk_seconds: float = 16.0
     chunk_overlap_seconds: float = 2.0
     caption_dropout_rate: float = 0.05
     shuffle: bool = True
@@ -91,8 +93,8 @@ class TrainConfig(BaseModel):
     skip_preprocess_if_cached: bool = True
     force_preprocess: bool = False
     force_dav: bool = False
-    # 0 = train on full cached chunks. The default 16s crop keeps voice identity
-    # training varied and affordable; set 0 deliberately when full context matters.
+    # 0 = train on the full cached tile. Default 16 matches the default 16s chunks
+    # so the whole song is covered by overlapping tiles, not a prefix of a 45s window.
     train_crop_seconds: float = 16.0
     # Prefer under-sampled regions of each chunk when cropping (Side-Step-like coverage).
     crop_coverage: bool = True
@@ -137,7 +139,7 @@ class SampleConfig(BaseModel):
     # Opt-in baseline at step 1 (otherwise first sample is at every_n_steps).
     sample_first: bool = False
     disable: bool = False
-    duration_seconds: float = 20.0
+    duration_seconds: float = 16.0
     cfg: float = 1.7
     sampler_steps: int = 30
     seed: int = 1234

@@ -178,7 +178,7 @@ class VRAMBenchRunner:
 
             steps = int(dav_invert_steps if dav_invert_steps is not None else min(12, config.preprocess.dav_invert_steps or 12))
             steps = max(4, steps)
-            audio_sec = max(3.0, min(float(probe_audio_seconds), float(config.dataset.chunk_seconds or 45)))
+            audio_sec = max(3.0, min(float(probe_audio_seconds), float(config.dataset.chunk_seconds or 16)))
             samples = int(audio_sec * DAV_SAMPLE_RATE)
             samples = (samples // 1920) * 1920  # DAV hop alignment
             waveform = torch.randn(1, 2, samples, device='cuda', dtype=torch.float32) * 0.05

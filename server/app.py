@@ -32,7 +32,7 @@ from trainer.install_comfy import install_comfy_artifacts
 from trainer.models import ALL_MODEL_FILES, download_one, model_status
 from trainer.runtime import RUNNER, _vram_stats
 
-app = FastAPI(title='MiniMax Music 3 LoRA Trainer', version='1.1.0')
+app = FastAPI(title='MiniMax Music 3 LoRA Trainer', version='1.5.0')
 app.add_middleware(
     CORSMiddleware,
     allow_origins=['*'],

@@ -50,6 +50,20 @@ class DatasetQualityTests(unittest.TestCase):
         self.assertTrue(any('one source group' in warning for warning in warnings))
         self.assertTrue(any('full long chunks' in warning for warning in warnings))
 
+    def test_summary_warns_when_crop_is_shorter_than_chunk(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            files = [Path(tmp) / 'a.mp3', Path(tmp) / 'b.mp3', Path(tmp) / 'c.mp3']
+            summary, warnings = summarize_dataset(
+                files,
+                [{'custom_tag': 'myvoice'}] * 3,
+                durations=[32.0, 32.0, 32.0],
+                chunk_seconds=45.0,
+                overlap_seconds=2.0,
+                crop_seconds=16.0,
+            )
+        self.assertEqual(summary['chunk_seconds'], 45.0)
+        self.assertTrue(any('full 45s tile' in warning for warning in warnings))
+
     def test_holdout_keeps_source_groups_intact(self):
         records = []
         for group in ('song-a', 'song-b', 'song-c', 'song-d'):
