@@ -152,6 +152,12 @@ Fallback node pack: `comfy_nodes/ComfyUI-MiniMax-Music3-LoRA` (only if stock `Lo
 
 Checks that the fp16 DiT has `to_qkv` and whether the DAV file includes encoder keys.
 
+## AI & contributions
+
+This project was built with AI assistance. Pull requests that include AI-generated code are welcome; they are merged only after a human review (paths, behavior, and that they still fit a portable local trainer).
+
+Do not commit `config/settings.json`, `jobs/*.json`, `output/`, or personal audio/weights.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
