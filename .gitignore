@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+output/
+jobs/*.json
+datasets/**/*.mp3
+datasets/**/*.wav
+datasets/**/*.flac
+datasets/**/*.ogg
+*.safetensors
+*.pt
+logs/
+.idea/
+.vscode/
