@@ -105,7 +105,7 @@ The default recipe uses 45-second cache chunks and randomized 16-second training
 - **Jobs** — status, Start / Stop / Open / Live / Dataset / Clone / Delete  
   - **Live** is enabled only while that job is running  
   - **Start** / **Stop** follow job state
-- **New Job** — guided form + Advanced JSON; presets: Speed (16s crop), Quality (full + EMA), 12GB safe
+- **New Job** — guided form + Advanced JSON; GPU VRAM dropdown; presets: Voice identity, Speed (16s crop), Quality (full + EMA)
 - **Live Run** — opened from Jobs (not the sidebar): loss chart, VRAM, console, mid-train samples, Force Sample, best LoRA
 
 ![Live Run](docs/screenshots/live-run.png)

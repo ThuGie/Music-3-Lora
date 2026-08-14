@@ -1942,7 +1942,7 @@ function modelStatusCard (data) {
   const missingRequired = requiredKeys.filter((key) => !(data.models[key] || {}).ready)
   const missingOptional = optionalKeys.filter((key) => !(data.optional_models[key] || {}).ready)
   return `<div class="card"><h2>Music 3 checkpoints</h2>
-    <p class="muted">Required native workflow files are downloaded only after you press a confirmation button. The DAV encoder is optional and speeds preprocessing.</p>
+    <p class="muted">Required Music 3 weights download only after you confirm. Optional dav.pth makes preprocess a one-pass encode.</p>
     <div class="model-list">${rows(data.models)}${rows(data.optional_models)}</div>
     <div class="row">
       ${missingRequired.length ? `<button type="button" class="primary" data-model-download="${missingRequired.join(',')}">Download missing required</button>` : '<span class="ok">All required checkpoints ready</span>'}
@@ -2316,6 +2316,13 @@ function updatePreview () {
     '\n\nVocal Details: ' + vocal
 }
 
+function displaySourceGroup (value) {
+  const v = String(value || '').trim()
+  if (!v) return ''
+  if (/^[a-zA-Z]:[\\/]/.test(v) || v.startsWith('\\\\') || v.startsWith('/')) return ''
+  return v
+}
+
 function selectClip (clip) {
   dsClip = clip
   document.getElementById('ds-clip-name').textContent = clip.name
@@ -2326,7 +2333,7 @@ function selectClip (clip) {
   document.getElementById('ds-key').value = clip.key || ''
   document.getElementById('ds-signature').value = clip.signature || ''
   document.getElementById('ds-trigger').value = clip.trigger || clip.custom_tag || dsData.trigger || ''
-  document.getElementById('ds-source-group').value = clip.source_group || ''
+  document.getElementById('ds-source-group').value = displaySourceGroup(clip.source_group)
   document.getElementById('ds-instrumental').checked = Boolean(clip.is_instrumental)
   document.getElementById('ds-player').src = '/api/datasets/' + encodeURIComponent(dsName) + '/files/' + encodeURIComponent(clip.name)
   updatePreview()

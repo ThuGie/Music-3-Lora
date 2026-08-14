@@ -40,7 +40,9 @@ def source_group_for(audio_path: str | Path, meta: dict | None = None) -> str:
     explicit = normalized_trigger(meta.get('source_group'))
     if explicit:
         return explicit
-    return str(Path(audio_path).resolve())
+    path = Path(audio_path)
+    # Use the clip name, never a machine-specific folder path.
+    return path.stem or path.name or 'clip'
 
 
 def _estimate_chunks(seconds: float, chunk_seconds: float, overlap_seconds: float) -> int:

@@ -1,4 +1,4 @@
-"""Inspect and explicitly download MiniMax Music 3 weights for ComfyUI."""
+"""Inspect and explicitly download MiniMax Music 3 weights."""
 
 from __future__ import annotations
 
@@ -11,8 +11,7 @@ from trainer.paths import load_settings
 REPO = 'Comfy-Org/MiniMax-Music-3'
 DAV_REPO = 'MiniMaxAI/MiniMax-Music3'
 
-# These are the only checkpoints required by the native ComfyUI Music 3
-# workflow and by this trainer's preprocess path.
+# Required trainer checkpoints. Layout matches a normal ComfyUI models/ tree.
 MODEL_FILES = {
     'dit': {
         'filename': 'diffusion_models/minimax_music3_dit_fp16.safetensors',

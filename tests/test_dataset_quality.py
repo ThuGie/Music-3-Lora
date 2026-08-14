@@ -8,6 +8,7 @@ from trainer.config import JobConfig
 from trainer.dataset_quality import (
     group_holdout_indices,
     resolve_dataset_trigger,
+    source_group_for,
     summarize_dataset,
 )
 
@@ -20,6 +21,11 @@ class DatasetQualityTests(unittest.TestCase):
         self.assertEqual(meta['custom_tag'], 'myvoice')
         self.assertEqual(meta['source_group'], 'song-a')
         self.assertIn('source_group: song-a', dump_clip_txt(meta))
+
+    def test_default_source_group_is_filename_not_a_folder_path(self):
+        path = Path(r'C:\Users\someone\datasets\voice\take-03.mp3')
+        self.assertEqual(source_group_for(path, {}), 'take-03')
+        self.assertEqual(source_group_for(path, {'source_group': 'song-01'}), 'song-01')
 
     def test_conflicting_triggers_are_rejected(self):
         with self.assertRaisesRegex(ValueError, 'Conflicting dataset triggers'):

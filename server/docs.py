@@ -98,7 +98,7 @@ DOCS = {
     'dav_encoder_path': 'Official MiniMax Music 3 dav.pth (has the encoder). Place under models/vae. Blank falls back to slow decoder-only inversion.',
     'lora_copy_dir': 'Finished LoRAs are copied here so other tools can see them.',
     'workflows_copy_dir': 'music3_lora.json is copied here on launch.',
-    'custom_nodes_dir': 'Optional companion node pack install folder. Native ComfyUI stock nodes are the supported path; leave blank unless needed.',
+    'custom_nodes_dir': 'Optional companion node pack install folder. Leave blank unless you use the fallback node pack.',
     'datasets_dir': 'Root folder for Datasets in the UI. Each subfolder is one voice job.',
     'output_dir': 'Root for job caches, LoRAs, logs, and sample WAVs.',
     'ui_port': 'Local UI port. Default 8676 (Toolkit uses 8675).',
