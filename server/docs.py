@@ -1,7 +1,7 @@
 """Field help shown on every ? tooltip in the job form and Settings."""
 
 DOCS = {
-    'job.name': 'Used in filenames and ComfyUI LoRA name: music3_voice_<name>.safetensors',
+    'job.name': 'Letters, numbers, dash, underscore, or dot. Used in filenames and ComfyUI LoRA name: music3_voice_<name>.safetensors',
     'job.device': 'Train on CUDA. CPU is only for architecture dry-runs and will be extremely slow.',
     'job.output_path': 'Where this job writes LoRA checkpoints, cache, logs, and sample WAVs. Leave blank to use output/jobs/<name>.',
     'trigger.word': 'The dataset has one canonical trigger. Apply the same custom_tag to every clip; the exact literal must appear in Vocal Details at inference.',
@@ -41,7 +41,7 @@ DOCS = {
     'train.weight_decay': 'AdamW weight decay on LoRA weights only. Base DiT stays frozen.',
     'train.max_grad_norm': 'Clip LoRA gradients to this L2 norm. 1.0 is a safe default.',
     'train.dtype': 'bf16 on Ampere+. fp16 if your GPU has no bf16. Do not train the INT8 convrot DiT.',
-    'train.gradient_checkpointing': 'Recompute activations to save VRAM. Leave on for the 2.4B DiT.',
+    'train.gradient_checkpointing': 'Recompute activations to save VRAM (slower). Leave on for 8–16 GB. Turn OFF on 24 GB+ when the 16s crop already fits — big speed gain.',
     'train.cache_text_embeddings': 'Required. Encode caption+lyrics once, then unload the 8B Hybrid-LM so it never shares VRAM with the DiT.',
     'train.unload_text_encoder': 'Free the text encoder after caching. Leave on unless you are debugging encode.',
     'train.noise_scheduler': 'Fixed to flowmatch. Music 3 is ComfyUI ModelType.FLOW / CONST (x_t = σ·noise + (1-σ)·x0).',
@@ -63,7 +63,6 @@ DOCS = {
     'train.holdout_fraction': 'Fraction held out by complete source_group, never by individual chunks. It activates only when at least 3 source groups are available.',
     'train.holdout_every_n_steps': 'How often to measure holdout loss (default 10). Only used when holdout_fraction > 0.',
     'save.best_metric': 'What drives keep_best: train_ma (default) or holdout (needs holdout_fraction > 0).',
-    'train.gradient_checkpointing': 'Recompute activations to save VRAM (slower). Turn OFF if you have free VRAM — big speed gain with train_crop_seconds.',
     'save.every_n_steps': 'Write a ComfyUI-key lora_down / lora_up checkpoint every N optimizer steps.',
     'save.max_checkpoints': 'How many step checkpoints to keep besides the latest music3_voice_<name>.safetensors.',
     'save.dtype': 'Storage dtype for the LoRA file. bf16 is the usual ComfyUI-friendly choice.',

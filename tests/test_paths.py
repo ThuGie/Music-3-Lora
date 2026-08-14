@@ -23,6 +23,20 @@ class AppPathTests(unittest.TestCase):
         resolved = resolve_app_path('./datasets/voice')
         self.assertEqual(resolved, (APP_ROOT / 'datasets' / 'voice').resolve())
 
+    def test_job_names_reject_path_traversal(self):
+        from trainer.config import JobConfig
+        from trainer.paths import safe_job_name
+
+        self.assertEqual(safe_job_name('voice_lora'), 'voice_lora')
+        with self.assertRaises(ValueError):
+            safe_job_name('../secret')
+        with self.assertRaises(ValueError):
+            safe_job_name('foo/bar')
+        with self.assertRaises(ValueError):
+            safe_job_name('..')
+        with self.assertRaises(Exception):
+            JobConfig.model_validate({'job': {'name': '../escape'}})
+
 
 if __name__ == '__main__':
     unittest.main()

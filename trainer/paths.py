@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
+
+JOB_NAME_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,80}$')
 
 APP_ROOT = Path(__file__).resolve().parent.parent
 CONFIG_DIR = APP_ROOT / 'config'
@@ -224,11 +227,32 @@ def save_settings(settings: dict[str, Any]) -> None:
     SETTINGS_PATH.write_text(json.dumps(payload, indent=2), encoding='utf-8')
 
 
+def safe_job_name(name: str) -> str:
+    """Reject empty names and path traversal so jobs cannot escape jobs/ or output/jobs/."""
+    text = str(name or '').strip()
+    if not JOB_NAME_RE.match(text):
+        raise ValueError(
+            'Job name must start with a letter or number and use only '
+            'letters, numbers, dot, dash, or underscore (max 81 chars).'
+        )
+    return text
+
+
 def job_json_path(name: str) -> Path:
+    name = safe_job_name(name)
     settings = load_settings()
-    return resolve_app_path(settings.get('jobs_dir'), default='./jobs') / f'{name}.json'
+    folder = resolve_app_path(settings.get('jobs_dir'), default='./jobs').resolve()
+    path = (folder / f'{name}.json').resolve()
+    if path.parent != folder:
+        raise ValueError('Invalid job path')
+    return path
 
 
 def job_output_dir(name: str) -> Path:
+    name = safe_job_name(name)
     settings = load_settings()
-    return resolve_app_path(settings.get('output_dir'), default='./output') / 'jobs' / name
+    root = (resolve_app_path(settings.get('output_dir'), default='./output') / 'jobs').resolve()
+    path = (root / name).resolve()
+    if path != root and root not in path.parents:
+        raise ValueError('Invalid job output path')
+    return path

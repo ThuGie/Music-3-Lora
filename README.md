@@ -7,10 +7,11 @@ Standalone local trainer with an [Ostris AI Toolkit](https://github.com/ostris/a
 ## Features
 
 - **Datasets** — create folders, drop audio, edit captions / lyrics / trigger in the browser
-- **Jobs** — guided form + Advanced JSON, presets for speed / quality / 12 GB cards
-- **Live Run** — loss chart, VRAM, console, mid-train sample WAVs (open from Jobs while training)
+- **Jobs** — guided form + Advanced JSON, GPU VRAM dropdown (6–48 GB), Voice identity / Speed / Quality presets
+- **Live Run** — loss chart, VRAM, console, mid-train sample WAVs (open from Jobs during or after a run)
 - **Comfy-ready exports** — `lora_down` / `lora_up` keys; optional auto-copy into your Comfy `loras/` folder
 - **Auto-resume** — continues from `train_state.pt` + latest LoRA after Stop
+- **VRAM benchmark** — New Job can probe DAV / text-encode windows before a long cache
 
 ## Requirements
 
@@ -22,12 +23,12 @@ Standalone local trainer with an [Ostris AI Toolkit](https://github.com/ostris/a
 ## Quick start
 
 1. Clone this repo
-2. Run `start.bat` (creates `.venv`, installs CUDA PyTorch + deps, opens the UI)
+2. Run `start.bat` (first launch creates `.venv` and installs CUDA PyTorch + deps, then waits for the UI)
 3. Open [http://127.0.0.1:8676](http://127.0.0.1:8676)
 4. **Settings** → set **models root** (your Comfy `models` folder) and optional LoRA / workflow copy dirs
 5. **Settings** → inspect the three required checkpoints and press **Download missing required** only when you want the trainer to fetch them from Hugging Face
 6. **Datasets** → create a folder, add audio, edit captions
-7. **New Job** → pick the dataset, save, then **Start** from Jobs (use **Live** while training)
+7. **New Job** → pick the dataset, GPU preset, save, then **Start** from Jobs (**Live** works while training and after the job finishes)
 
 ### Low disk on C:
 
@@ -103,7 +104,7 @@ The default recipe uses **16-second overlapping tiles** (2s overlap) with a matc
 ![New Job](docs/screenshots/new-job.png)
 
 - **Jobs** — status, Start / Stop / Open / Live / Dataset / Clone / Delete  
-  - **Live** is enabled only while that job is running  
+  - **Live** reopens chart, console, and samples after the job finishes  
   - **Start** / **Stop** follow job state
 - **New Job** — guided form + Advanced JSON; GPU VRAM dropdown; presets: Voice identity, Speed (16s tiles), Quality (45s chunks + EMA)
 - **Live Run** — opened from Jobs (not the sidebar): loss chart, VRAM, console, mid-train samples, Force Sample, best LoRA

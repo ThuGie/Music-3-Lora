@@ -967,8 +967,12 @@ function jobCanStop (status) {
   return jobIsActive(status)
 }
 
-function jobCanLive (status) {
-  return jobIsActive(status)
+function jobCanLive (job) {
+  const status = job && job.status
+  if (jobIsActive(status)) return true
+  const s = String(status || '')
+  if (s === 'done' || s === 'stopped' || s === 'error') return true
+  return Number(job && job.step) > 0
 }
 
 function jobCanForceSample (status) {
@@ -986,7 +990,7 @@ function syncJobCardActions (card, job) {
   const status = job.status
   setBtnEnabled(card.querySelector('[data-act="start"]'), jobCanStart(status), 'Job is already running')
   setBtnEnabled(card.querySelector('[data-act="stop"]'), jobCanStop(status), 'Nothing to stop')
-  setBtnEnabled(card.querySelector('[data-act="run"]'), jobCanLive(status), 'Live is only available while this job is running')
+  setBtnEnabled(card.querySelector('[data-act="run"]'), jobCanLive(job), 'Live opens after a run has logs, samples, or a LoRA')
 }
 
 function syncRunControls (job) {
@@ -1032,7 +1036,7 @@ function jobCardHtml (job) {
       </div>
       <div class="job-card-actions">
         <button class="btn-ghost" data-act="open" data-name="${name}">Open</button>
-        <button data-act="run" data-name="${name}" ${jobCanLive(status) ? '' : 'disabled'} title="${jobCanLive(status) ? '' : 'Live is only available while this job is running'}">Live</button>
+        <button data-act="run" data-name="${name}" ${jobCanLive(job) ? '' : 'disabled'} title="${jobCanLive(job) ? 'Chart, console, and samples' : 'Live opens after a run has logs, samples, or a LoRA'}">Live</button>
         <button data-act="start" data-name="${name}" ${jobCanStart(status) ? '' : 'disabled'} title="${jobCanStart(status) ? '' : 'Job is already running'}">Start</button>
         <button class="btn-ghost" data-act="stop" data-name="${name}" ${jobCanStop(status) ? '' : 'disabled'} title="${jobCanStop(status) ? '' : 'Nothing to stop'}">Stop</button>
         <button class="btn-ghost" data-act="dataset" data-name="${name}">Dataset</button>
@@ -1631,6 +1635,10 @@ async function tickRun () {
   if (!editingName) return
   const job = await api('/api/jobs/' + encodeURIComponent(editingName))
   syncRunControls(job)
+  const runTitle = document.getElementById('run-title')
+  if (runTitle) {
+    runTitle.textContent = (jobIsActive(job.status) ? 'Live Run · ' : 'Run · ') + editingName
+  }
   const pct = Math.max(0, Math.min(100, Number(job.progress) || 0))
   applyRunChrome(job)
   setHtml(document.getElementById('run-pipeline'), pipelineHtml(job))
@@ -1916,18 +1924,18 @@ async function saveJob () {
 
 const APP_ABOUT = {
   name: 'MiniMax Music 3 LoRA',
-  version: '1.5.0',
+  version: '1.5.1',
   date: '2026-08-14',
   blurb: 'Local fp16 DiT LoRA trainer. Does not import ComfyUI Python. MIT.',
   changes: [
+    'Live reopens after done / stopped / error so you can still read the chart, console, and samples.',
+    'start.bat quotes PYTHONPATH (repo path has a space), skips pip when the venv is ready, and waits for the UI before opening the browser.',
+    'Job names are sanitized like dataset names so they cannot escape jobs/ or output/jobs/.',
+    'README GPU list, VRAM bench, screenshots, and a single gradient-checkpointing tooltip.',
     'Default chunks are 16s tiles (2s overlap). DAV and Hybrid-LM encode the full tile so training is not stuck on the first 16s of a 45s window.',
     'Text cache fingerprints full-chunk span. Short or crop-capped cond files are rebuilt; changing crop no longer forces a DAV redo.',
     'Mid-train CFG uses sample_uncond.pt encoded at sample duration, not the shorter train uncond.',
-    'GPU presets match chunk to crop on 8–16 GB. Quality uses 45s chunks. About version 1.5.0.',
-    'Text cache: no per-frame GPU sync; resume skips complete conds on disk.',
-    'New Job GPU dropdown plus Voice identity preset (group holdout). Settings can download missing checkpoints after you confirm.',
-    'Datasets: source_group on clips, reject conflicting triggers before DAV/text cache.',
-    'Resume: last LoRA + train_state.pt on Stop. Canonical Comfy copy prefers the tracked best LoRA.',
+    'GPU presets match chunk to crop on 8–16 GB. Quality uses 45s chunks.',
   ],
 }
 

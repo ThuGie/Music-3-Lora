@@ -19,11 +19,13 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from server.dataset_api import router as dataset_router
 
+from pydantic import ValidationError
+
 from trainer.config import JobConfig, load_job_config, save_job_config
 from trainer.paths import (
     UI_DIR,
-    job_json_path,
-    job_output_dir,
+    job_json_path as _job_json_path,
+    job_output_dir as _job_output_dir,
     load_settings,
     resolve_app_path,
     save_settings,
@@ -32,7 +34,7 @@ from trainer.install_comfy import install_comfy_artifacts
 from trainer.models import ALL_MODEL_FILES, download_one, model_status
 from trainer.runtime import RUNNER, _vram_stats
 
-app = FastAPI(title='MiniMax Music 3 LoRA Trainer', version='1.5.0')
+app = FastAPI(title='MiniMax Music 3 LoRA Trainer', version='1.5.1')
 app.add_middleware(
     CORSMiddleware,
     allow_origins=['*'],
@@ -46,6 +48,20 @@ def _check_token(x_ui_token: str | None):
     token = load_settings().get('ui_token') or ''
     if token and x_ui_token != token:
         raise HTTPException(401, 'Invalid UI token')
+
+
+def job_json_path(name: str) -> Path:
+    try:
+        return _job_json_path(name)
+    except ValueError as err:
+        raise HTTPException(400, str(err)) from err
+
+
+def job_output_dir(name: str) -> Path:
+    try:
+        return _job_output_dir(name)
+    except ValueError as err:
+        raise HTTPException(400, str(err)) from err
 
 
 def _job_status(name: str) -> dict:
@@ -275,7 +291,10 @@ def list_jobs():
 
 @app.post('/api/jobs')
 def create_job(payload: dict):
-    config = JobConfig.model_validate(payload).apply_settings_defaults(load_settings())
+    try:
+        config = JobConfig.model_validate(payload).apply_settings_defaults(load_settings())
+    except (ValidationError, ValueError) as err:
+        raise HTTPException(400, str(err)) from err
     path = job_json_path(config.job.name)
     if path.exists():
         raise HTTPException(409, f'Job {config.job.name} already exists')
@@ -290,7 +309,10 @@ def get_job(name: str):
 
 @app.put('/api/jobs/{name}')
 def update_job(name: str, payload: dict):
-    config = JobConfig.model_validate(payload).apply_settings_defaults(load_settings())
+    try:
+        config = JobConfig.model_validate(payload).apply_settings_defaults(load_settings())
+    except (ValidationError, ValueError) as err:
+        raise HTTPException(400, str(err)) from err
     config.job.name = name
     save_job_config(config, job_json_path(name))
     return _job_status(name)

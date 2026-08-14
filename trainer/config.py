@@ -10,7 +10,7 @@ import yaml
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from trainer.keys import DAV_SAMPLE_RATE, DEFAULT_LORA_TARGETS
-from trainer.paths import public_path, resolve_app_path
+from trainer.paths import public_path, resolve_app_path, safe_job_name
 
 
 DEFAULT_CAPTION = (
@@ -27,6 +27,11 @@ class JobMeta(BaseModel):
     name: str = 'voice_lora'
     device: Literal['cuda', 'cpu'] = 'cuda'
     output_path: str = ''
+
+    @field_validator('name')
+    @classmethod
+    def _safe_job_name(cls, value: str) -> str:
+        return safe_job_name(value)
 
 
 class TriggerConfig(BaseModel):
