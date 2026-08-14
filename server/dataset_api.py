@@ -15,12 +15,12 @@ from trainer.captions import (
     apply_trigger,
     clip_trigger,
     load_clip_meta,
-    majority_trigger,
     save_clip_meta,
     sidecar_txt_path,
     to_music3_caption,
 )
 from trainer.config import DEFAULT_CAPTION, DEFAULT_LYRICS
+from trainer.dataset_quality import trigger_values
 from trainer.paths import DATASETS_DIR, load_settings
 
 router = APIRouter(prefix='/api/datasets', tags=['datasets'])
@@ -96,6 +96,7 @@ def _clip_info(path: Path) -> dict:
         'is_instrumental': str(meta.get('is_instrumental', 'false')).lower() in {'true', '1', 'yes'},
         'custom_tag': clip_trigger(meta),
         'trigger': clip_trigger(meta),
+        'source_group': (meta.get('source_group') or '').strip(),
         'has_caption': bool(meta.get('caption')),
         'has_lyrics': bool(meta.get('lyrics')),
         'has_txt': sidecar_txt_path(path).exists(),
@@ -114,11 +115,14 @@ def list_datasets():
     for folder in sorted(p for p in root.iterdir() if p.is_dir()):
         clips = list_audio_files(folder)
         metas = [load_clip_meta(p) for p in clips]
+        triggers = trigger_values(metas)
         items.append({
             'name': folder.name,
             'path': str(folder),
             'clips': len(clips),
-            'trigger': majority_trigger(metas),
+            'trigger': triggers[0] if triggers else '',
+            'triggers': triggers,
+            'trigger_conflict': len(triggers) > 1,
             'missing_captions': sum(1 for meta in metas if not meta.get('caption')),
             'missing_lyrics': sum(1 for meta in metas if not meta.get('lyrics')),
         })
@@ -150,6 +154,7 @@ def get_dataset(name: str):
     if not folder.exists():
         raise HTTPException(404, 'Dataset not found')
     clips = [_clip_info(path) for path in list_audio_files(folder)]
+    triggers = trigger_values(clips)
     total = sum(c['duration'] or 0 for c in clips)
     return {
         'name': name,
@@ -159,7 +164,9 @@ def get_dataset(name: str):
         'total_seconds': round(total, 1),
         'missing_captions': sum(1 for c in clips if not c['has_caption']),
         'missing_lyrics': sum(1 for c in clips if not c['has_lyrics']),
-        'trigger': majority_trigger(clips),
+        'trigger': triggers[0] if triggers else '',
+        'triggers': triggers,
+        'trigger_conflict': len(triggers) > 1,
         'default_caption': DEFAULT_CAPTION,
         'default_lyrics': DEFAULT_LYRICS,
     }
@@ -263,7 +270,10 @@ def save_sidecar(name: str, filename: str, payload: dict):
     if not path.exists():
         raise HTTPException(404, 'File not found')
     meta = load_clip_meta(path)
-    for key in ('caption', 'lyrics', 'genre', 'bpm', 'key', 'signature', 'custom_tag', 'trigger'):
+    for key in (
+        'caption', 'lyrics', 'genre', 'bpm', 'key', 'signature',
+        'custom_tag', 'trigger', 'source_group',
+    ):
         if key in (payload or {}):
             meta['custom_tag' if key == 'trigger' else key] = payload[key]
     if 'is_instrumental' in (payload or {}):

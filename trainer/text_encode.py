@@ -28,7 +28,6 @@ class MiniMaxTextEncoder:
         path: str,
         device: str = 'cuda',
         cpu_offload: bool | str | None = None,
-        _unused_comfyui_root: str | None = None,
     ):
         if not Path(path).exists():
             raise FileNotFoundError(
