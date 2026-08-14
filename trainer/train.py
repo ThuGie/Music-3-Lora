@@ -15,7 +15,7 @@ from trainer.config import JobConfig
 from trainer.dav import load_dav
 from trainer.dit_load import load_dit
 from trainer.flow import flow_target, noisy_latent, process_timestep, sample_sigma
-from trainer.keys import seconds_to_latent_frames
+from trainer.keys import latent_length, seconds_to_latent_frames
 from trainer.lora import export_comfy_lora, inject_lora, load_lora_into_model, lora_parameters
 from trainer.paths import load_settings
 from trainer.resume import (
@@ -25,6 +25,7 @@ from trainer.resume import (
     save_train_state,
     state_path,
 )
+from trainer.cuda_gc import empty_cuda
 from trainer.sample import generate_samples
 
 
@@ -44,6 +45,12 @@ def _random_crop_pair(
     if max_latent_frames <= 0:
         return latent, cond
     lat_len = int(latent.shape[-1])
+    cond_len = int(cond.shape[1])
+    # A shorter cond (e.g. 16s text on a 45s DAV chunk) only covers the prefix.
+    cond_lat = int(latent_length(cond_len))
+    if cond_lat > 0:
+        lat_len = min(lat_len, cond_lat)
+        latent = latent[..., :lat_len]
     if lat_len <= max_latent_frames:
         return latent, cond
     max_start = lat_len - max_latent_frames
@@ -279,7 +286,7 @@ def train(config: JobConfig, log=print, on_metrics=None, on_progress=None, shoul
         drop_last=False,
         num_workers=0,
         collate_fn=collate,
-        pin_memory=(device == 'cuda'),
+        pin_memory=False,
     )
     holdout_loader = None
     if holdout_set is not None and len(holdout_set) > 0:
@@ -290,7 +297,7 @@ def train(config: JobConfig, log=print, on_metrics=None, on_progress=None, shoul
             drop_last=False,
             num_workers=0,
             collate_fn=collate,
-            pin_memory=(device == 'cuda'),
+            pin_memory=False,
         )
     iterator = iter(loader)
     uncond_path = cache / 'uncond.pt'
@@ -349,6 +356,8 @@ def train(config: JobConfig, log=print, on_metrics=None, on_progress=None, shoul
             best_step = int(resume_state.get('best_step') or 0)
             best_ma = best_loss
         early_stop_bad = int(resume_state.get('early_stop_bad') or 0)
+    resume_state = None
+    resume_lora = None
     prior = _load_best_meta(best_meta_path)
     if (best_loss == float('inf')) and prior and prior.get('best_loss') is not None and best_path.exists():
         best_loss = float(prior['best_loss'])
@@ -386,6 +395,8 @@ def train(config: JobConfig, log=print, on_metrics=None, on_progress=None, shoul
         )
         tip = f' ({reason})' if reason else ''
         log(f'Resume snapshot @ step {completed_step}{tip} → {last_path.name} + train_state.pt')
+        if device == 'cuda':
+            empty_cuda()
 
     def next_batch():
         nonlocal iterator
@@ -480,6 +491,9 @@ def train(config: JobConfig, log=print, on_metrics=None, on_progress=None, shoul
         micro = f'{micro_i}/{accum}'
 
         def on_window(index, total, start, end):
+            # Skip most window ticks — CUDA mem queries here fragment the allocator.
+            if index != total and (time.time() - last_log[0] < 2.5):
+                return
             frac = (micro_i - 1 + (index / max(total, 1))) / accum
             live(
                 step_idx,
@@ -510,7 +524,8 @@ def train(config: JobConfig, log=print, on_metrics=None, on_progress=None, shoul
             frames=frames,
         )
         (loss / accum).backward()
-        value = float(loss.detach().cpu())
+        value = float(loss.detach())
+        del pred, target, loss, xt, x0, cond, noise, timestep, sigma
         last_micro_loss[0] = value
         live(
             step_idx,
@@ -776,6 +791,10 @@ def train(config: JobConfig, log=print, on_metrics=None, on_progress=None, shoul
                 model, ensure_dav(), cache, config.sample, step, device, dtype,
                 log=log, on_progress=on_sample,
             )
+            if dav is not None:
+                dav.to('cpu')
+            if device == 'cuda':
+                empty_cuda()
             metrics['sample_seconds'] = time.time() - sample_t0
             if on_metrics:
                 on_metrics(metrics)

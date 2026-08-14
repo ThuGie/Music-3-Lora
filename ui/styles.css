@@ -241,7 +241,24 @@ button.primary:hover,
   flex-wrap: wrap;
   gap: 6px;
   align-items: center;
+  margin: 0 0 6px;
+}
+
+.preset-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.preset-select .field {
+  width: auto;
+  min-width: 280px;
+  max-width: min(520px, 100%);
+}
+
+.preset-hint {
   margin: 0 0 10px;
+  min-height: 1.2em;
 }
 
 .job-list { display: grid; gap: 8px; }
@@ -357,6 +374,37 @@ button.primary:hover,
   letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--text-muted);
+}
+
+.about-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.about-head strong { font-size: 14px; }
+
+.about-blurb { margin: 0 0 12px; }
+
+.about-sub {
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.about-changes {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text);
 }
 
 .form-toolbar {

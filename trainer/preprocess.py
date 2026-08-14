@@ -29,7 +29,7 @@ from trainer.captions import (
 )
 from trainer.config import JobConfig
 from trainer.dav import encode_audio, load_dav, suggest_invert_window_seconds
-from trainer.keys import DAV_SAMPLE_RATE, is_int8_dit_path
+from trainer.keys import AUDIO_FRAMES_PER_SECOND, DAV_SAMPLE_RATE, is_int8_dit_path
 from trainer.models import ensure_music3_models
 
 
@@ -62,17 +62,26 @@ def _estimate_chunk_count(audio_seconds: float, chunk_seconds: float, overlap_se
     return max(1, int(math.ceil(audio_seconds / stride)))
 
 
+def _text_encode_seconds(config: JobConfig, seconds: float) -> float:
+    """Cap Hybrid-LM length to the train crop. Full 45s AR is ~3× a 16s encode."""
+    crop = float(getattr(config.train, 'train_crop_seconds', 0) or 0)
+    sec = max(0.25, float(seconds))
+    if crop > 0:
+        return min(sec, crop)
+    return sec
+
+
 def _estimate_text_seconds_per_chunk(config: JobConfig) -> float:
-    """Rough prior until the first real text-encode samples arrive."""
+    """Hybrid-LM is autoregressive: ~25 frames per audio second, a few frames/s on 8–12 GB."""
+    frames = max(1.0, _text_encode_seconds(config, float(config.dataset.chunk_seconds)) * AUDIO_FRAMES_PER_SECOND)
     mode = getattr(config.preprocess, 'text_offload', 'auto') or 'auto'
     if mode == 'layers' or config.model.low_vram:
-        return 45.0
-    if mode == 'kv':
-        return 8.0
-    if mode == 'gpu':
-        return 4.0
-    # auto: assume GPU/kv after DAV unload
-    return 6.0
+        fps = 1.0
+    elif mode == 'kv':
+        fps = 4.0
+    else:
+        fps = 6.0
+    return frames / fps
 
 
 class PhaseEta:
@@ -150,12 +159,28 @@ def _try_recover_latent_records(
     cond_dir = cache / 'cond'
     if not latents_dir.is_dir():
         return None
+    leftover = list(latents_dir.glob('*.pt'))
+    if not leftover:
+        log('No leftover DAV latents on disk — starting a full encode.')
+        return None
+    log(f'Checking {len(leftover)} leftover DAV latent(s) (no Demucs)…')
     records: list[dict] = []
     index = 0
+    chunk_sec = float(config.dataset.chunk_seconds)
     for audio_path in files:
-        prepared = _prepare_song(audio_path, config, sample_rate, trigger_word)
-        chunks = prepared['chunks']
-        for chunk_i, chunk in enumerate(chunks):
+        dur = audio_duration(audio_path)
+        if not dur or dur <= 0:
+            log(f'Cannot reuse latents: no duration for {audio_path.name}')
+            return None
+        n_chunks = _estimate_chunk_count(
+            float(dur),
+            config.dataset.chunk_seconds,
+            config.dataset.chunk_overlap_seconds,
+        )
+        caption = resolve_caption(audio_path, config.trigger.caption_template, trigger_word)
+        lyrics = resolve_lyrics(audio_path, config.dataset.lyrics_fallback)
+        remaining = float(dur)
+        for chunk_i in range(n_chunks):
             latent_path = latents_dir / f'{index:05d}.pt'
             if not latent_path.exists():
                 log(
@@ -163,18 +188,19 @@ def _try_recover_latent_records(
                     f'(expected for {audio_path.name} chunk {chunk_i})'
                 )
                 return None
+            this_sec = min(chunk_sec, remaining) if remaining > 0 else chunk_sec
+            remaining = max(0.0, remaining - chunk_sec + float(config.dataset.chunk_overlap_seconds or 0))
             records.append({
                 'index': index,
                 'audio': str(audio_path),
                 'chunk': chunk_i,
                 'latent': str(latent_path),
                 'cond': str(cond_dir / f'{index:05d}.pt'),
-                'caption': prepared['caption'],
-                'lyrics': prepared['lyrics'],
-                'seconds': float(chunk.shape[-1] / sample_rate),
+                'caption': caption,
+                'lyrics': lyrics,
+                'seconds': this_sec,
             })
             index += 1
-    # Extra latent files are OK (orphans pruned later); missing ones already failed above.
     log(f'Recovered {len(records)} cached DAV latent(s) — skipping DAV re-encode')
     return records
 
@@ -213,6 +239,23 @@ def _encode_text_records(
     from trainer.text_encode import MiniMaxTextEncoder
 
     targets = [r for r in records if only_indices is None or r['index'] in only_indices]
+    pending = []
+    cached_n = 0
+    for record in targets:
+        cond_path = Path(record['cond'])
+        if cond_path.exists() and cond_path.stat().st_size > 0:
+            cached_n += 1
+            continue
+        pending.append(record)
+    if cached_n:
+        log(f'Reusing {cached_n} cached text cond file(s) — {len(pending)} left to encode')
+    targets = pending
+    need_uncond = not (cache / 'uncond.pt').exists()
+    if not targets and not need_uncond and (not rebuild_samples or config.sample.disable):
+        log('Text cache already complete — skipping Hybrid-LM load')
+        progress(phase='text_encode', message='Text cache already complete', progress=92.0)
+        return
+
     progress(
         phase='text_load',
         message='Loading MiniMax Music 3 text encoder…',
@@ -363,17 +406,18 @@ def _encode_text_records(
         return on_frame
 
     try:
-        need_uncond = only_indices is None or not (cache / 'uncond.pt').exists()
+        need_uncond = not (cache / 'uncond.pt').exists()
         planned: list[tuple[str, int]] = []
         if need_uncond:
+            uncond_sec = _text_encode_seconds(config, float(config.dataset.chunk_seconds))
             planned.append((
                 'uncond',
-                max(1, int(round(float(config.dataset.chunk_seconds) * AUDIO_FRAMES_PER_SECOND))),
+                max(1, int(round(uncond_sec * AUDIO_FRAMES_PER_SECOND))),
             ))
         for record in targets:
             planned.append((
                 f'chunk {record["index"]}',
-                max(1, int(round(float(record['seconds']) * AUDIO_FRAMES_PER_SECOND))),
+                max(1, int(round(_text_encode_seconds(config, record['seconds']) * AUDIO_FRAMES_PER_SECOND))),
             ))
         if rebuild_samples and not config.sample.disable:
             sample_frames = max(
@@ -394,7 +438,7 @@ def _encode_text_records(
             )
 
         if need_uncond:
-            uncond_sec = float(config.dataset.chunk_seconds)
+            uncond_sec = _text_encode_seconds(config, float(config.dataset.chunk_seconds))
             uncond_frames = max(1, int(round(uncond_sec * AUDIO_FRAMES_PER_SECOND)))
             log(
                 f'Encoding unconditional text cond (~{uncond_sec:.0f}s · {uncond_frames} frames'
@@ -439,7 +483,8 @@ def _encode_text_records(
         for i, record in enumerate(targets):
             if should_stop():
                 raise InterruptedError('stopped')
-            frames_est = max(1, int(round(float(record['seconds']) * AUDIO_FRAMES_PER_SECOND)))
+            encode_sec = _text_encode_seconds(config, record['seconds'])
+            frames_est = max(1, int(round(encode_sec * AUDIO_FRAMES_PER_SECOND)))
             base = 74.5 + 17.5 * i / max(len(targets), 1)
             span = 17.5 / max(len(targets), 1)
             label = f'chunk {record["index"]} ({i + 1}/{len(targets)})'
@@ -464,14 +509,21 @@ def _encode_text_records(
                 eta_seconds=warm_eta,
             )
             log(
-                f'Text-encoding {label} · ~{record["seconds"]:.1f}s · {frames_est} frames'
+                f'Text-encoding {label} · ~{encode_sec:.1f}s · {frames_est} frames'
                 + (f' · all text ETA {_fmt_eta(warm_eta)}' if warm_eta is not None else '')
             )
+            cond_path = Path(record['cond'])
+            if cond_path.exists() and cond_path.stat().st_size > 0:
+                log(f'  cond {record["index"]} already cached — skip')
+                frames_before += frames_est
+                if eta is not None:
+                    eta.update(float(i + 1))
+                continue
             hidden = encoder.encode(
                 record['caption'],
                 record['lyrics'],
                 seed=config.train.seed + record['index'],
-                duration_seconds=record['seconds'],
+                duration_seconds=encode_sec,
                 on_progress=_frame_progress(
                     label,
                     base,
@@ -549,10 +601,17 @@ def _encode_text_records(
             log('Text encoder unloaded.')
 
 
-def _prepare_song(audio_path: Path, config: JobConfig, sample_rate: int, trigger_word: str):
+def _prepare_song(audio_path: Path, config: JobConfig, sample_rate: int, trigger_word: str, log=None):
+    if log:
+        log(f'  decode {audio_path.name}')
     waveform = load_audio(audio_path, sample_rate)
     if config.dataset.vocal_forward:
-        waveform = try_demucs_vocals(waveform, sample_rate)
+        waveform = try_demucs_vocals(
+            waveform,
+            sample_rate,
+            log=log,
+            name=audio_path.name,
+        )
     waveform = normalize_audio(
         waveform,
         mode=getattr(config.dataset, 'normalize', 'none') or 'none',
@@ -874,17 +933,81 @@ def preprocess(
             f'DAV ETA tracking {len(dirty_paths)} dirty song(s) · ~{dav_total_sec:.0f}s audio · '
             f'next: {"text encode ~" + _fmt_eta(text_eta_prior) if need_cond else "training"}'
         )
+        if config.dataset.vocal_forward:
+            log('Vocal-forward is ON: each song runs Demucs on CPU before the fast DAV encode. Live will show elapsed while Demucs runs.')
 
     def prefetch_worker():
         for path in dirty_paths:
             if stop_prefetch.is_set() or should_stop():
                 break
             try:
-                prepared = _prepare_song(path, config, sample_rate, trigger_word)
+                prepared = _prepare_song(path, config, sample_rate, trigger_word, log=log)
             except Exception as err:
                 prepared = {'path': path, 'error': err}
             prefetch_q.put(prepared)
         prefetch_q.put(None)
+
+    def wait_for_prepare(audio_path: Path, song_i: int):
+        vocal = bool(config.dataset.vocal_forward)
+        phase = 'demucs' if vocal else 'dav_encode'
+        detail = (
+            'HTDemucs CPU vocal stem — often 1–3 min per song. DAV encode is a few seconds after this.'
+            if vocal else
+            'Decode MP3 → chunk'
+        )
+        progress(
+            phase=phase,
+            message=(
+                f'Demucs vocal split {song_i + 1}/{song_count}: {audio_path.name}'
+                if vocal else
+                f'Loading song {song_i + 1}/{song_count}: {audio_path.name}'
+            ),
+            detail=detail,
+            action='demucs' if vocal else 'decode',
+            progress=5.0 + 65.0 * song_i / max(song_count, 1),
+            current=song_i,
+            total=song_count,
+        )
+        if vocal:
+            log(f'  waiting on Demucs for {audio_path.name} (CPU stem split, not DAV)')
+        stop_wait = threading.Event()
+        started = time.time()
+
+        def beat():
+            while not stop_wait.wait(2.0):
+                elapsed = time.time() - started
+                progress(
+                    phase=phase,
+                    message=(
+                        f'Demucs vocal split {song_i + 1}/{song_count}: {audio_path.name}'
+                        if vocal else
+                        f'Loading song {song_i + 1}/{song_count}: {audio_path.name}'
+                    ),
+                    detail=f'{detail} · {elapsed:.0f}s on this song',
+                    action='demucs' if vocal else 'decode',
+                    progress=5.0 + 65.0 * song_i / max(song_count, 1),
+                    current=song_i,
+                    total=song_count,
+                )
+
+        thread = threading.Thread(target=beat, daemon=True)
+        thread.start()
+        try:
+            if prefetch_thread is not None:
+                prepared = prefetch_q.get()
+                if prepared is None:
+                    prepared = _prepare_song(audio_path, config, sample_rate, trigger_word, log=log)
+                elif prepared.get('path') and Path(prepared['path']).resolve() != audio_path.resolve():
+                    prepared_by_path[str(Path(prepared['path']).resolve())] = prepared
+                    prepared = prepared_by_path.pop(resolved, None) or _prepare_song(
+                        audio_path, config, sample_rate, trigger_word, log=log,
+                    )
+            else:
+                prepared = _prepare_song(audio_path, config, sample_rate, trigger_word, log=log)
+        finally:
+            stop_wait.set()
+            thread.join(timeout=0.2)
+        return prepared
 
     prefetch_thread = None
     if dirty_paths and dav is not None:
@@ -923,30 +1046,10 @@ def preprocess(
             checkpoint_dav(complete=False)
             continue
 
-        progress(
-            phase='dav_encode',
-            message=f'Loading song {song_i + 1}/{song_count}: {audio_path.name}',
-            detail='Decode MP3 → chunk → DAV latent',
-            progress=5.0 + 65.0 * song_i / max(song_count, 1),
-            current=song_i,
-            total=song_count,
-        )
         log(f'Loading {audio_path.name} ({song_i + 1}/{song_count})')
-
-        if prefetch_thread is not None:
-            prepared = prefetch_q.get()
-            if prepared is None:
-                prepared = _prepare_song(audio_path, config, sample_rate, trigger_word)
-            elif prepared.get('path') and Path(prepared['path']).resolve() != audio_path.resolve():
-                # Out of order — stash and keep reading until match (should not happen with sequential dirty list)
-                prepared_by_path[str(Path(prepared['path']).resolve())] = prepared
-                prepared = prepared_by_path.pop(resolved, None) or _prepare_song(audio_path, config, sample_rate, trigger_word)
-            if 'error' in prepared:
-                raise prepared['error']
-        else:
-            if config.dataset.vocal_forward:
-                log(f'Demucs vocals: {audio_path.name}')
-            prepared = _prepare_song(audio_path, config, sample_rate, trigger_word)
+        prepared = wait_for_prepare(audio_path, song_i)
+        if 'error' in prepared:
+            raise prepared['error']
 
         chunks = prepared['chunks']
         caption = prepared['caption']

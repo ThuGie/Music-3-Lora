@@ -370,7 +370,6 @@ class MiniMaxMusic3HybridAR(nn.Module):
         last_hidden = hidden_seq[:, -1]
         generator = torch.Generator(device=device).manual_seed(derive_seed(seed, 'ar'))
         hidden_frames = []
-        pending_stop = False
         started = time.time()
         if on_progress:
             on_progress({
@@ -385,8 +384,6 @@ class MiniMaxMusic3HybridAR(nn.Module):
         for frame_index in range(decode_limit + 1):
             if should_stop and should_stop():
                 raise InterruptedError('stopped')
-            if pending_stop:
-                break
             if len(hidden_frames) >= decode_limit:
                 break
 
@@ -398,7 +395,8 @@ class MiniMaxMusic3HybridAR(nn.Module):
             guided = self._guided_c0(logits, cfg_scale, top_k)
             code_or_stop = sample_topk(guided, top_k, generator)
             is_stop = code_or_stop == 0
-            pending_stop = bool(is_stop[0].item())
+            # Keep generating to decode_limit. Training cond must match audio length;
+            # checking stop with .item() also synced the GPU every frame (~8 min/45s chunk).
             c0 = torch.where(is_stop, torch.zeros_like(code_or_stop), code_or_stop - 1).repeat(2)
             if self.offload_layers:
                 self.embed_tokens_audio.to(device)
@@ -407,8 +405,8 @@ class MiniMaxMusic3HybridAR(nn.Module):
                 self.embed_tokens_audio.to('cpu')
             codes, depth_hidden = self._depth_codes(last_hidden, c0, c0_embed, generator, dtype, cfg_scale, top_k)
             frame_hidden = torch.cat((last_hidden[:1].detach(), depth_hidden), dim=-1)
-            if frame_index > 0 and not pending_stop:
-                hidden_frames.append(frame_hidden[0].clone().cpu())
+            if frame_index > 0:
+                hidden_frames.append(frame_hidden[0])
 
             if self.offload_layers:
                 self.embed_tokens_audio.to(device)
@@ -424,7 +422,7 @@ class MiniMaxMusic3HybridAR(nn.Module):
             if on_progress and (
                 done_frames <= 2
                 or done_frames == decode_limit
-                or done_frames % 25 == 0
+                or done_frames % 50 == 0
                 or frame_index == 0
             ):
                 elapsed = time.time() - started

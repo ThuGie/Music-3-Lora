@@ -30,8 +30,6 @@ def generate_samples(model, dav, cache_dir: Path, sample_cfg, step: int, device:
     saved = []
     was_training = model.training
     model.eval()
-    decoder_device = device
-    dav_was = next(dav.parameters()).device
     if on_progress:
         on_progress({
             'message': f'Sampling at step {step}',
@@ -39,7 +37,7 @@ def generate_samples(model, dav, cache_dir: Path, sample_cfg, step: int, device:
             'action': 'dav_load',
             'log_line': 'Loading DAV for sampling',
         })
-    dav.to(decoder_device)
+    dav.to(device)
 
     generator = torch.Generator(device=device)
     # Fixed seed across steps so A/B listening shows LoRA change, not new noise.
@@ -114,8 +112,12 @@ def generate_samples(model, dav, cache_dir: Path, sample_cfg, step: int, device:
         save_wav(wav_path, audio.squeeze(0), DAV_SAMPLE_RATE)
         saved.append(str(wav_path))
         log(f'Sample {wav_path.name}')
+        del audio, latent, cond, noise
 
-    dav.to(dav_was)
+    dav.to('cpu')
+    if torch.cuda.is_available():
+        from trainer.cuda_gc import empty_cuda
+        empty_cuda()
     if was_training:
         model.train()
     return saved

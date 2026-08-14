@@ -24,14 +24,18 @@ def load_dit(path: str | Path, device='cpu', dtype=torch.float16) -> MiniMaxMusi
 
     raw = load_file(str(path))
     mapped = {strip_dit_prefix(k): v for k, v in raw.items()}
+    del raw
     model = MiniMaxMusic3DiT()
     missing, unexpected = model.load_state_dict(mapped, strict=False)
+    del mapped
     missing_weights = [k for k in missing if 'lora_' not in k]
     if any('to_qkv.weight' in k for k in missing_weights):
         raise RuntimeError(
             'DiT state dict is missing attention keys (to_qkv). '
             f'Unexpected={unexpected[:8]} missing={missing_weights[:12]}'
         )
+    from trainer.cuda_gc import empty_cuda
+    empty_cuda()
     model.to(device=device, dtype=dtype)
     model.eval()
     for param in model.parameters():

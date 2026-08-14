@@ -9,6 +9,7 @@ import traceback
 from pathlib import Path
 
 from trainer.config import JobConfig, save_job_config
+from trainer.cuda_gc import empty_cuda
 from trainer.paths import job_json_path, job_output_dir, load_settings
 from trainer.preprocess import preprocess
 from trainer.train import train
@@ -94,18 +95,26 @@ class JobRunner:
 
     def _log(self, name: str, message: str) -> None:
         line = f'[{time.strftime("%H:%M:%S")}] {message}'
-        # Windows consoles often use cp1252; never let fancy glyphs kill the job.
+        # Windows consoles often use cp1252; print/flush can raise OSError 22
+        # (Invalid argument) as well as UnicodeEncodeError — never let that kill the job.
         try:
             print(line, flush=True)
-        except UnicodeEncodeError:
+        except (UnicodeEncodeError, OSError, ValueError):
             enc = getattr(sys.stdout, 'encoding', None) or 'utf-8'
             try:
                 sys.stdout.buffer.write((line + '\n').encode(enc, errors='replace'))
                 sys.stdout.flush()
             except Exception:
-                print(line.encode(enc, errors='replace').decode(enc, errors='replace'), flush=True)
-        with self.log_path(name).open('a', encoding='utf-8') as handle:
-            handle.write(line + '\n')
+                try:
+                    safe = line.encode(enc, errors='replace').decode(enc, errors='replace')
+                    print(safe, flush=True)
+                except Exception:
+                    pass
+        try:
+            with self.log_path(name).open('a', encoding='utf-8') as handle:
+                handle.write(line + '\n')
+        except OSError:
+            pass
 
     def _set_progress(self, **kwargs) -> None:
         with self.lock:
@@ -117,6 +126,7 @@ class JobRunner:
     def start(self, config: JobConfig) -> None:
         from trainer.vram_bench import BENCH
 
+        empty_cuda()
         with self.lock:
             if self.is_busy():
                 raise RuntimeError(f'Job {self.state["name"]} is already running')
@@ -369,6 +379,7 @@ class JobRunner:
                 self._set_progress(status='stopped', phase='stopped', message='Stopped during preprocess.')
                 log('Stopped during preprocess.')
                 return
+            empty_cuda()
             train_started = time.time()
             self._set_progress(
                 status='training',
@@ -421,6 +432,12 @@ class JobRunner:
                 settings.get('notify_webhook_url') or '',
                 f'Job **{name}** failed: {err}',
             )
+            try:
+                err.__traceback__ = None
+            except Exception:
+                pass
+        finally:
+            empty_cuda()
 
     def snapshot(self) -> dict:
         with self.lock:

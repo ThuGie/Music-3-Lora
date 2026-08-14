@@ -195,6 +195,7 @@ const FIELDS = [
 const JOB_PRESETS = {
   speed: {
     label: 'Speed',
+    hint: '16s crop, no EMA, samples every 200 steps.',
     patch: {
       'train.train_crop_seconds': 16,
       'train.crop_coverage': true,
@@ -209,6 +210,7 @@ const JOB_PRESETS = {
   },
   quality: {
     label: 'Quality',
+    hint: 'Full-length crops + EMA + cosine. Skip this on 8–12 GB — pick a GPU preset first.',
     patch: {
       'train.train_crop_seconds': 0,
       'train.crop_coverage': true,
@@ -224,28 +226,142 @@ const JOB_PRESETS = {
       'dataset.normalize': 'peak',
     },
   },
-  '12gb': {
-    label: '12GB',
-    patch: {
-      'train.train_crop_seconds': 16,
-      'train.gradient_checkpointing': true,
-      'train.batch_size': 1,
-      'train.gradient_accumulation': 4,
-      'train.allow_tf32': true,
-      'model.low_vram': false,
-      'preprocess.target_vram_fraction': 0.75,
-      'preprocess.allow_cpu_overflow': false,
-      'sample.duration_seconds': 12,
-      'sample.sampler_steps': 24,
-    },
-  },
   nosample: {
     label: 'No samples',
+    hint: 'No mid-train WAVs. Faster; listen in ComfyUI instead.',
     patch: {
       'sample.disable': true,
     },
   },
 }
+
+function gpuPatch ({
+  crop, accum, ckpt, lowVram, frac, davWin, sampleDur, sampleSteps, sampleEvery,
+  batch = 1, textOffload = 'auto', chunk = null,
+}) {
+  const patch = {
+    'train.train_crop_seconds': crop,
+    'train.crop_coverage': true,
+    'train.gradient_checkpointing': ckpt,
+    'train.batch_size': batch,
+    'train.gradient_accumulation': accum,
+    'train.allow_tf32': true,
+    'model.low_vram': lowVram,
+    'preprocess.target_vram_fraction': frac,
+    'preprocess.dav_window_seconds': davWin,
+    'preprocess.allow_cpu_overflow': false,
+    'preprocess.text_offload': textOffload,
+    'sample.duration_seconds': sampleDur,
+    'sample.sampler_steps': sampleSteps,
+    'sample.every_n_steps': sampleEvery,
+    'sample.disable': false,
+  }
+  if (chunk != null) patch['dataset.chunk_seconds'] = chunk
+  return patch
+}
+
+const GPU_PRESETS = [
+  {
+    id: 'gpu-6',
+    vram: 6,
+    cards: 'RTX 4050 / 3050 6GB',
+    hint: 'Very tight. 8s chunks, Hybrid-LM offload, short samples. Benchmark before a long run.',
+    patch: gpuPatch({
+      crop: 8, accum: 8, ckpt: true, lowVram: true, frac: 0.62, davWin: 1.5,
+      sampleDur: 8, sampleSteps: 16, sampleEvery: 300, textOffload: 'layers', chunk: 8,
+    }),
+  },
+  {
+    id: 'gpu-8',
+    vram: 8,
+    cards: 'RTX 4060 / 4060 Ti 8GB / 3070 / 3070 Ti / 3060 Ti / 2080 Super',
+    hint: '8 GB: 12s chunks, low-VRAM text offload, accum 8. Keep Quality off.',
+    patch: gpuPatch({
+      crop: 12, accum: 8, ckpt: true, lowVram: true, frac: 0.68, davWin: 2,
+      sampleDur: 8, sampleSteps: 20, sampleEvery: 250, textOffload: 'kv', chunk: 12,
+    }),
+  },
+  {
+    id: 'gpu-10',
+    vram: 10,
+    cards: 'RTX 3080 10GB',
+    hint: '10 GB: 16s chunks, checkpointing on, accum 6.',
+    patch: gpuPatch({
+      crop: 14, accum: 6, ckpt: true, lowVram: true, frac: 0.7, davWin: 2,
+      sampleDur: 10, sampleSteps: 20, sampleEvery: 200, textOffload: 'auto', chunk: 16,
+    }),
+  },
+  {
+    id: 'gpu-11',
+    vram: 11,
+    cards: 'RTX 2080 Ti',
+    hint: '11 GB: 20s chunks / 16s crop. Shorter chunks keep text cache from running for hours.',
+    patch: gpuPatch({
+      crop: 16, accum: 4, ckpt: true, lowVram: false, frac: 0.72, davWin: 0,
+      sampleDur: 12, sampleSteps: 24, sampleEvery: 200, textOffload: 'auto', chunk: 20,
+    }),
+  },
+  {
+    id: 'gpu-12',
+    vram: 12,
+    cards: 'RTX 4070 / 4070 Super / 4070 Ti 12GB / 3060 12GB / 3080 12GB / 3080 Ti / 5070',
+    hint: '12 GB: 20s chunks / 16s crop, accum 4. Confirm with VRAM benchmark if you OOM.',
+    patch: gpuPatch({
+      crop: 16, accum: 4, ckpt: true, lowVram: false, frac: 0.75, davWin: 0,
+      sampleDur: 12, sampleSteps: 24, sampleEvery: 150, textOffload: 'auto', chunk: 20,
+    }),
+  },
+  {
+    id: 'gpu-16',
+    vram: 16,
+    cards: 'RTX 4080 / 4080 Super / 4070 Ti Super / 4060 Ti 16GB / 5070 Ti / 5080',
+    hint: '16 GB: 24s chunks / 20s crop, GPU text encode. Quality (full crop) is optional from here up.',
+    patch: gpuPatch({
+      crop: 20, accum: 4, ckpt: true, lowVram: false, frac: 0.8, davWin: 0,
+      sampleDur: 16, sampleSteps: 30, sampleEvery: 100, textOffload: 'gpu', chunk: 24,
+    }),
+  },
+  {
+    id: 'gpu-20',
+    vram: 20,
+    cards: 'RTX 4000 Ada / RTX A4500',
+    hint: '20 GB: full-length crops, accum 2.',
+    patch: gpuPatch({
+      crop: 0, accum: 2, ckpt: true, lowVram: false, frac: 0.82, davWin: 0,
+      sampleDur: 20, sampleSteps: 30, sampleEvery: 100, textOffload: 'gpu',
+    }),
+  },
+  {
+    id: 'gpu-24',
+    vram: 24,
+    cards: 'RTX 4090 / 3090 / 3090 Ti',
+    hint: '24 GB: full crops, checkpointing off for speed.',
+    patch: gpuPatch({
+      crop: 0, accum: 2, ckpt: false, lowVram: false, frac: 0.85, davWin: 0,
+      sampleDur: 20, sampleSteps: 30, sampleEvery: 100, textOffload: 'gpu',
+    }),
+  },
+  {
+    id: 'gpu-32',
+    vram: 32,
+    cards: 'RTX 5090',
+    hint: '32 GB: full crops, checkpointing off, accum 2.',
+    patch: gpuPatch({
+      crop: 0, accum: 2, ckpt: false, lowVram: false, frac: 0.85, davWin: 0,
+      sampleDur: 20, sampleSteps: 30, sampleEvery: 100, textOffload: 'gpu',
+    }),
+  },
+  {
+    id: 'gpu-48',
+    vram: 48,
+    cards: 'RTX 6000 Ada / RTX A6000',
+    hint: '48 GB: full crops, accum 1, checkpointing off.',
+    patch: gpuPatch({
+      crop: 0, accum: 1, ckpt: false, lowVram: false, frac: 0.88, davWin: 0,
+      sampleDur: 20, sampleSteps: 30, sampleEvery: 100, textOffload: 'gpu',
+    }),
+  },
+]
 
 const SETTING_FIELDS = [
   ['models_root', 'Shared models root (weights only)'],
@@ -279,6 +395,7 @@ let lastExtrasAt = 0
 let lastBestStepSeen = null
 let lastHealthKey = ''
 let lastSparkKey = ''
+const jobStall = {}
 let logFilter = localStorage.getItem('m3_log_filter') || 'all'
 let sampleFilter = localStorage.getItem('m3_sample_filter') || 'all'
 let lastNotifyStatus = ''
@@ -859,8 +976,22 @@ function syncRunControls (job) {
   setBtnEnabled(document.getElementById('force-sample'), jobCanForceSample(status), 'Force Sample only while training')
 }
 
-function statusBadge (status) {
-  return `<span class="badge ${status}">${status}</span>`
+function statusBadge (status, phase) {
+  const label = displayStatus(status, phase)
+  return `<span class="badge ${status}">${label}</span>`
+}
+
+function displayStatus (status, phase) {
+  const s = String(status || 'idle')
+  const p = String(phase || '')
+  if (s === 'preprocessing') {
+    if (p === 'demucs') return 'vocal split'
+    if (p === 'dav_encode' || p === 'dav_load' || p === 'dav_done') return 'DAV encode'
+    if (p === 'text_load' || p === 'text_encode' || p === 'text_skip') return 'text cache'
+    if (p === 'preprocess_done') return 'preprocess done'
+    return 'preprocess'
+  }
+  return s
 }
 
 function jobCardHtml (job) {
@@ -869,7 +1000,7 @@ function jobCardHtml (job) {
   return `
     <div class="job-card" data-job="${name}">
       <div>
-        <h3 data-job-title>${name} ${statusBadge(status)}</h3>
+        <h3 data-job-title>${name} ${statusBadge(status, job.phase)}</h3>
         <div class="job-card-meta">
           <span data-job-step></span>
           <span data-job-loss></span>
@@ -892,7 +1023,7 @@ function jobCardHtml (job) {
 }
 
 function patchJobCard (card, job) {
-  setHtml(card.querySelector('[data-job-title]'), `${escapeHtml(job.name)} ${statusBadge(job.status)}`)
+  setHtml(card.querySelector('[data-job-title]'), `${escapeHtml(job.name)} ${statusBadge(job.status, job.phase)}`)
   setText(card.querySelector('[data-job-step]'), `step ${job.step}${job.steps_total ? '/' + job.steps_total : ''}`)
   setText(card.querySelector('[data-job-loss]'), `loss ${job.loss == null ? '—' : Number(job.loss).toFixed(4)}`)
   const bestEl = card.querySelector('[data-job-best]')
@@ -906,8 +1037,13 @@ function patchJobCard (card, job) {
   }
   setText(card.querySelector('[data-job-elapsed]'), fmtElapsed(job.elapsed))
   setText(card.querySelector('[data-job-vram]'), `VRAM ${(Number(job.vram_gb) || 0).toFixed(1)} GiB`)
+  const stall = runStallSeconds(job)
   const msg = job.message
-    ? `${job.message}${job.progress ? ' · ' + Number(job.progress).toFixed(0) + '%' : ''}`
+    ? `${job.message}${job.progress ? ' · ' + Number(job.progress).toFixed(0) + '%' : ''}${
+      stall >= 8 && (job.status === 'preprocessing' || job.phase === 'demucs')
+        ? ' · ' + fmtElapsed(stall) + ' this song'
+        : ''
+    }`
     : ''
   setText(card.querySelector('[data-job-msg]'), msg)
   syncJobCardActions(card, job)
@@ -1209,7 +1345,7 @@ function fmtEtaLine (job) {
     const finish = fmtClock(job.eta_seconds)
     const label = (job.phase === 'text_encode' || job.phase === 'text_load')
       ? 'All text ~ '
-      : (job.phase === 'dav_encode' ? 'DAV ~ ' : 'This phase ~ ')
+      : (job.phase === 'demucs' ? 'Demucs ~ ' : (job.phase === 'dav_encode' ? 'DAV ~ ' : 'This phase ~ '))
     bits.push(label + fmtElapsed(job.eta_seconds) + (finish ? ' (done ~ ' + finish + ')' : ''))
   }
   if (job.next_phase) {
@@ -1378,14 +1514,14 @@ function applyRunChrome (job) {
   const pill = document.getElementById('run-status-pill')
   if (pill) {
     pill.className = 'run-pill tone-' + tone
-    pill.textContent = job.status || 'idle'
+    pill.textContent = displayStatus(job.status, job.phase)
   }
 }
 
 function buildHealthChips (job, points) {
   const chips = []
   const status = String(job.status || 'idle')
-  chips.push({ text: status, tone: statusTone(status) })
+  chips.push({ text: displayStatus(status, job.phase), tone: statusTone(status) })
 
   const series = latestRunPoints(points || [])
   const last = series[series.length - 1]
@@ -1419,17 +1555,45 @@ function buildHealthChips (job, points) {
   return chips
 }
 
+function runStallSeconds (job) {
+  const name = job.name || '_run'
+  const key = [job.phase, job.message, job.detail, job.current, job.status].join('|')
+  const now = Date.now()
+  const prev = jobStall[name]
+  if (!prev || prev.key !== key) jobStall[name] = { key, at: now }
+  return (now - jobStall[name].at) / 1000
+}
+
+function runDetailText (job, stall) {
+  if (job.error) return job.error
+  const loading = /loading |demucs|vocal split/i.test(job.message || '')
+  const quiet = stall >= 4 && (job.status === 'preprocessing' || job.phase === 'demucs' || job.phase === 'dav_encode')
+  if (quiet && loading) {
+    return `Demucs vocal split on CPU — often 1–3 min/song. DAV encode is a few seconds after this. · ${fmtElapsed(stall)} on this song`
+  }
+  if (quiet && job.detail) return `${job.detail} · ${fmtElapsed(stall)} on this step`
+  if (job.detail) return stall >= 4 ? `${job.detail} · ${fmtElapsed(stall)} on this step` : job.detail
+  if (job.status === 'preprocessing') {
+    return stall >= 4
+      ? `Still working · ${fmtElapsed(stall)} on this step. If vocal-forward is on, this is Demucs, not DAV.`
+      : 'Songs are encoded once into the job cache, then training reuses those latents.'
+  }
+  return ''
+}
+
 function pipelineHtml (job) {
   const phase = job.phase || job.status || 'idle'
+  const davLabel = phase === 'demucs' ? '2 · Vocal split' : '2 · DAV encode'
+  const davTip = phase === 'demucs' ? 'Demucs stem (slow)' : 'Cache latents'
   const steps = [
-    { id: 'preprocess', label: '1 · Preprocess', tip: 'Load songs once' },
-    { id: 'dav_encode', label: '2 · DAV encode', tip: 'Cache latents' },
+    { id: 'preprocess', label: '1 · Dataset', tip: 'Scan songs once' },
+    { id: 'dav_encode', label: davLabel, tip: davTip },
     { id: 'text_encode', label: '3 · Text cache', tip: 'Caption / lyrics cond' },
     { id: 'training', label: '4 · Train LoRA', tip: 'Reuse cache each step' },
   ]
   const order = {
     idle: -1, queued: 0, weights: 0, dav_load: 0, preprocess: 0,
-    dav_encode: 1, dav_done: 1, text_load: 2, text_encode: 2, text_skip: 2, preprocess_done: 2,
+    demucs: 1, dav_encode: 1, dav_done: 1, text_load: 2, text_encode: 2, text_skip: 2, preprocess_done: 2,
     training: 3, sampling: 3, done: 4, stopped: 4, error: 4, stopping: 3,
   }
   const active = order[phase] ?? order[job.status] ?? -1
@@ -1450,12 +1614,9 @@ async function tickRun () {
   const pct = Math.max(0, Math.min(100, Number(job.progress) || 0))
   applyRunChrome(job)
   setHtml(document.getElementById('run-pipeline'), pipelineHtml(job))
+  const stall = runStallSeconds(job)
   setText(document.getElementById('run-message'), job.message || job.status || 'Idle')
-  setText(document.getElementById('run-detail'), job.error || job.detail || (
-    job.status === 'preprocessing'
-      ? 'Songs are encoded once into the job cache, then training reuses those latents.'
-      : ''
-  ))
+  setText(document.getElementById('run-detail'), runDetailText(job, stall))
   setText(document.getElementById('run-percent'), pct.toFixed(0) + '%')
   const finishEl = document.getElementById('run-finish')
   if (finishEl) {
@@ -1468,12 +1629,13 @@ async function tickRun () {
   const etaLine = fmtEtaLine(job)
   setText(document.getElementById('run-eta'), [count, etaLine].filter(Boolean).join(' · '))
 
+  const isText = (job.phase === 'text_encode' || job.phase === 'text_load' || job.phase === 'text_skip')
   const isTrain = (job.phase === 'training' || job.status === 'training' || job.status === 'sampling')
-  setText(document.getElementById('st-status'), job.status || '—')
+  setText(document.getElementById('st-status'), displayStatus(job.status, job.phase))
   setStatTone('status', statusTone(job.status))
   setText(document.getElementById('st-phase'), job.phase || '—')
-  setStatTone('phase', isTrain ? 'info' : (job.status === 'done' ? 'ok' : 'muted'))
-  setText(document.getElementById('st-count-label'), isTrain ? 'Step' : 'Songs')
+  setStatTone('phase', isTrain || isText ? 'info' : (job.status === 'done' ? 'ok' : 'muted'))
+  setText(document.getElementById('st-count-label'), isTrain ? 'Step' : (isText ? 'Chunks' : 'Songs'))
   setText(
     document.getElementById('st-count'),
     isTrain
@@ -1724,6 +1886,23 @@ async function saveJob () {
   alert('Saved ' + name)
 }
 
+const APP_ABOUT = {
+  name: 'MiniMax Music 3 LoRA',
+  version: '1.3.0',
+  date: '2026-08-14',
+  blurb: 'Local fp16 DiT LoRA trainer. Does not import ComfyUI Python. MIT.',
+  changes: [
+    'Text cache: no per-frame GPU sync; encodes the train crop (16s) not the full 45s chunk; resume skips conds already on disk. GPU presets use shorter chunks so this cannot run for hours.',
+    'New Job GPU dropdown: RTX cards from 6 GB to 48 GB set crop, accum, checkpointing, and DAV budget.',
+    'Live preprocess: Demucs vocal-split shows elapsed ticks so it no longer looks hung.',
+    'VRAM: empty CUDA on Stop/Start, after snapshots and samples, so a restart does not stack a second DiT on the GPU.',
+    'Resume: last LoRA + train_state.pt on Stop and every N steps — Start continues past numbered checkpoints.',
+    'Live Run: loss chart keeps full history across resumes; Live is opened from Jobs, not the sidebar.',
+    'Samples: fixed seed across steps. Datasets: folder chips, drop zone, clip editor.',
+    'Best LoRA MA filter. Official dav.pth one-pass encode when present.',
+  ],
+}
+
 async function loadSettings () {
   const settings = await api('/api/settings')
   const form = document.getElementById('settings-form')
@@ -1740,7 +1919,18 @@ async function loadSettings () {
       <label class="check"><input data-s="notify_on_done" type="checkbox" ${settings.notify_on_done !== false ? 'checked' : ''}/><span>Webhook on finished${help('notify_on_done')}</span></label>
       <label class="check"><input data-s="notify_on_best" type="checkbox" ${settings.notify_on_best !== false ? 'checked' : ''}/><span>Webhook on new best${help('notify_on_best')}</span></label>
       <label class="check"><input id="notify-sound" type="checkbox" ${soundOn ? 'checked' : ''}/><span>Play UI sound on toast</span></label>
-    </div><p class="muted">Toasts always appear in the UI. Webhooks need a server restart to pick up new settings mid-run.</p></div>`
+    </div><p class="muted">Toasts always appear in the UI. Webhooks need a server restart to pick up new settings mid-run.</p></div>
+    <div class="card about-card">
+      <h2>About</h2>
+      <div class="about-head">
+        <strong>${APP_ABOUT.name}</strong>
+        <span class="badge">${APP_ABOUT.version}</span>
+        <span class="muted">${APP_ABOUT.date}</span>
+      </div>
+      <p class="muted about-blurb">${APP_ABOUT.blurb}</p>
+      <h3 class="about-sub">Latest changes</h3>
+      <ul class="about-changes">${APP_ABOUT.changes.map((line) => `<li>${line}</li>`).join('')}</ul>
+    </div>`
   document.getElementById('notify-sound')?.addEventListener('change', (ev) => {
     localStorage.setItem('m3_notify_sound', ev.target.checked ? '1' : '0')
   })
@@ -1773,8 +1963,41 @@ document.getElementById('tab-json').addEventListener('click', () => {
   document.getElementById('tab-json').classList.add('active')
 })
 
+function findPreset (key) {
+  if (JOB_PRESETS[key]) return JOB_PRESETS[key]
+  return GPU_PRESETS.find((item) => item.id === key) || null
+}
+
+function setPresetHint (text) {
+  const el = document.getElementById('preset-hint')
+  if (el) el.textContent = text || ''
+}
+
+function fillGpuPresetSelect () {
+  const select = document.getElementById('gpu-preset')
+  if (!select || select.dataset.filled === '1') return
+  const groups = new Map()
+  GPU_PRESETS.forEach((item) => {
+    const list = groups.get(item.vram) || []
+    list.push(item)
+    groups.set(item.vram, list)
+  })
+  groups.forEach((items, vram) => {
+    const group = document.createElement('optgroup')
+    group.label = vram + ' GB'
+    items.forEach((item) => {
+      const opt = document.createElement('option')
+      opt.value = item.id
+      opt.textContent = vram + ' GB · ' + item.cards
+      group.appendChild(opt)
+    })
+    select.appendChild(group)
+  })
+  select.dataset.filled = '1'
+}
+
 function applyJobPreset (key) {
-  const preset = JOB_PRESETS[key]
+  const preset = findPreset(key)
   if (!preset || !current) return
   const base = readForm()
   Object.entries(preset.patch).forEach(([path, value]) => set(base, path, value))
@@ -1782,6 +2005,9 @@ function applyJobPreset (key) {
   renderForm(current)
   const json = document.getElementById('job-json')
   if (json) json.value = JSON.stringify(current, null, 2)
+  const gpu = GPU_PRESETS.find((item) => item.id === key)
+  const name = gpu ? (gpu.vram + ' GB · ' + gpu.cards) : (preset.label || key)
+  setPresetHint('Applied ' + name + (preset.hint ? ' — ' + preset.hint : ''))
 }
 
 document.getElementById('job-presets').addEventListener('click', (ev) => {
@@ -1789,6 +2015,12 @@ document.getElementById('job-presets').addEventListener('click', (ev) => {
   if (!btn) return
   applyJobPreset(btn.dataset.preset)
 })
+document.getElementById('gpu-preset')?.addEventListener('change', (ev) => {
+  const key = ev.target.value
+  if (!key) return
+  applyJobPreset(key)
+})
+fillGpuPresetSelect()
 
 document.getElementById('save-job').addEventListener('click', () => saveJob().catch((err) => alert(err.message)))
 document.getElementById('save-settings').addEventListener('click', async () => {

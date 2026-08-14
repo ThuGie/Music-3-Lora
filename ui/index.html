@@ -24,7 +24,7 @@
       <button data-view="new">New Job</button>
       <button data-view="settings">Settings</button>
     </nav>
-    <div class="sidebar-foot">127.0.0.1:8676 · fp16 DiT</div>
+    <div class="sidebar-foot">127.0.0.1:8676 · fp16 DiT · v1.3.0</div>
   </aside>
   <main>
     <section id="view-jobs" class="view">
@@ -110,12 +110,18 @@
         </div>
       </header>
       <div id="job-presets" class="preset-row">
-        <span class="muted">Presets:</span>
+        <label class="preset-select">
+          <span class="muted">GPU</span>
+          <select id="gpu-preset" class="field" title="Sets crop, accum, checkpointing, and DAV budget for this VRAM.">
+            <option value="">VRAM / RTX card…</option>
+          </select>
+        </label>
+        <span class="muted">Style</span>
         <button type="button" class="btn-ghost" data-preset="speed">Speed (16s crop)</button>
-        <button type="button" class="btn-ghost" data-preset="quality">Quality (full + EMA)</button>
-        <button type="button" class="btn-ghost" data-preset="12gb">12GB safe</button>
+        <button type="button" class="btn-ghost" data-preset="quality" title="Full-length crops + EMA. Use on 16 GB+; skip on 8–12 GB.">Quality (full + EMA)</button>
         <button type="button" class="btn-ghost" data-preset="nosample">No mid-train samples</button>
       </div>
+      <p id="preset-hint" class="muted preset-hint"></p>
       <form id="job-form" class="cards"></form>
       <textarea id="job-json" class="json-editor hidden" spellcheck="false"></textarea>
       <div id="vram-bench-card" class="card vram-bench-card">
@@ -285,7 +291,7 @@
         <h1>Settings</h1>
         <button id="save-settings" class="primary">Save</button>
       </header>
-      <p class="page-intro">Model weight paths only. This trainer does not import ComfyUI Python — point at the safetensors you already have.</p>
+      <p class="page-intro">Model weight paths, notifications, and version. This trainer does not import ComfyUI Python — point at the safetensors you already have.</p>
       <form id="settings-form" class="cards"></form>
     </section>
   </main>

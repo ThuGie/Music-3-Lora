@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -29,7 +30,7 @@ from trainer.paths import (
 from trainer.install_comfy import install_comfy_artifacts
 from trainer.runtime import RUNNER, _vram_stats
 
-app = FastAPI(title='MiniMax Music 3 LoRA Trainer', version='1.0.0')
+app = FastAPI(title='MiniMax Music 3 LoRA Trainer', version='1.1.0')
 app.add_middleware(
     CORSMiddleware,
     allow_origins=['*'],
@@ -505,6 +506,7 @@ def main():
     import uvicorn
     from trainer.paths import ensure_dirs
     # Avoid Windows cp1252 UnicodeEncodeError on console logs (sigma, middot, Delta, titles).
+    os.environ.setdefault('PYTORCH_CUDA_ALLOC_CONF', 'expandable_segments:True')
     for stream in (sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding='utf-8', errors='replace')

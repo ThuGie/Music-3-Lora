@@ -64,8 +64,12 @@ def save_train_state(
         'ema_shadow': ema_shadow,
         'coverage': coverage or {},
     }
+    from trainer.cuda_gc import tensors_to_cpu
+    cpu_payload = tensors_to_cpu(payload)
+    del payload
     tmp = path.with_suffix(path.suffix + '.tmp')
-    torch.save(payload, tmp)
+    torch.save(cpu_payload, tmp)
+    del cpu_payload
     tmp.replace(path)
 
 

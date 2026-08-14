@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 import numpy as np
@@ -264,19 +266,80 @@ def save_wav(path: str | Path, waveform: torch.Tensor, sample_rate: int = DAV_SA
     torchaudio.save(str(path), audio, sample_rate)
 
 
-def try_demucs_vocals(waveform: torch.Tensor, sample_rate: int) -> torch.Tensor:
+_DEMUCS_MODEL = None
+
+
+def _demucs_model(log=None):
+    global _DEMUCS_MODEL
+    if _DEMUCS_MODEL is None:
+        try:
+            from demucs.pretrained import get_model
+        except ImportError as err:
+            raise RuntimeError('Demucs is not installed. pip install demucs, or turn off vocal_forward.') from err
+        if log:
+            log('Loading Demucs htdemucs (first call may download weights)…')
+        model = get_model('htdemucs')
+        model.eval()
+        _DEMUCS_MODEL = model
+        if log:
+            log('Demucs htdemucs ready.')
+    return _DEMUCS_MODEL
+
+
+def try_demucs_vocals(
+    waveform: torch.Tensor,
+    sample_rate: int,
+    log=None,
+    on_progress=None,
+    name: str = '',
+) -> torch.Tensor:
     try:
-        from demucs.pretrained import get_model
         from demucs.apply import apply_model
     except ImportError as err:
         raise RuntimeError('Demucs is not installed. pip install demucs, or turn off vocal_forward.') from err
-    model = get_model('htdemucs')
-    model.eval()
+    model = _demucs_model(log=log)
+    seconds = float(waveform.shape[-1] / max(sample_rate, 1))
+    label = name or 'audio'
+    device = 'cuda' if waveform.is_cuda else 'cpu'
+    if log:
+        log(f'Demucs vocal split {label} · {seconds:.0f}s audio · {device} (this is the slow part)')
     mix = waveform.unsqueeze(0)
     if sample_rate != model.samplerate:
         mix = torchaudio.functional.resample(mix.squeeze(0), sample_rate, model.samplerate).unsqueeze(0)
-    with torch.no_grad():
-        sources = apply_model(model, mix, device=waveform.device if waveform.is_cuda else 'cpu')
+    stop_beat = threading.Event()
+    started = time.time()
+
+    def beat():
+        last_log = 0.0
+        while not stop_beat.wait(2.0):
+            elapsed = time.time() - started
+            detail = f'HTDemucs {device} · {label} · {elapsed:.0f}s elapsed · {seconds:.0f}s source'
+            if on_progress:
+                on_progress({
+                    'phase': 'demucs',
+                    'message': f'Demucs vocal split: {label}',
+                    'detail': detail,
+                    'action': 'demucs',
+                })
+            if log and elapsed - last_log >= 15:
+                last_log = elapsed
+                log(f'  Demucs still running on {label} ({elapsed:.0f}s)')
+
+    if on_progress:
+        on_progress({
+            'phase': 'demucs',
+            'message': f'Demucs vocal split: {label}',
+            'detail': f'HTDemucs {device} · {seconds:.0f}s source — often 1–3 min/song',
+            'action': 'demucs',
+        })
+    thread = threading.Thread(target=beat, daemon=True)
+    thread.start()
+    try:
+        with torch.no_grad():
+            sources = apply_model(model, mix, device=device)
+    finally:
+        stop_beat.set()
+        thread.join(timeout=0.2)
     names = model.sources
     vocals = sources[0, names.index('vocals')]
     if vocals.shape[-1] != waveform.shape[-1] or sample_rate != model.samplerate:
@@ -287,6 +350,8 @@ def try_demucs_vocals(waveform: torch.Tensor, sample_rate: int) -> torch.Tensor:
             vocals = torch.nn.functional.pad(vocals, (0, waveform.shape[-1] - vocals.shape[-1]))
     if vocals.shape[0] == 1:
         vocals = vocals.repeat(2, 1)
+    if log:
+        log(f'Demucs done {label} in {time.time() - started:.0f}s')
     return vocals
 
 
