@@ -2,8 +2,6 @@
 
 Standalone local trainer with an [Ostris AI Toolkit](https://github.com/ostris/ai-toolkit)-style web UI. Drop in audio, caption it, train a LoRA on ComfyUI’s **MiniMax Music 3 fp16 DiT**, and load the result with stock `LoraLoader`.
 
-This is **not** ACE-Step, Seed-VC, RVC, or MiniMax H3. Music 3 DiT only. INT8 convrot DiT is not a train target.
-
 ## Requirements
 
 - Windows + NVIDIA GPU (CUDA)
@@ -134,10 +132,6 @@ Personal `config/settings.json`, `jobs/*.json`, `output/`, and audio/weights are
 ```bat
 gh repo create MiniMax-Music3-LoRA --public --source=. --remote=origin --push
 ```
-
-## Out of scope
-
-ACE-Step / Seed-VC / RVC, training the 8B Hybrid-LM, INT8 convrot DiT, MiniMax music-cover API, cloud multi-user auth.
 
 ## License
 
