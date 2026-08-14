@@ -1,0 +1,24 @@
+{
+  "models_root": "",
+  "music3_root": "",
+  "dit_path": "",
+  "text_encoder_path": "",
+  "vae_path": "",
+  "dav_encoder_path": "",
+  "lora_copy_dir": "",
+  "workflows_copy_dir": "",
+  "custom_nodes_dir": "",
+  "datasets_dir": "datasets",
+  "output_dir": "output",
+  "jobs_dir": "jobs",
+  "ui_port": 8676,
+  "ui_token": "",
+  "notify_webhook_url": "",
+  "notify_on_done": true,
+  "notify_on_best": true,
+  "model_urls": {
+    "dit": "https://huggingface.co/Comfy-Org/MiniMax-Music-3/resolve/main/diffusion_models/minimax_music3_dit_fp16.safetensors",
+    "text_encoder": "https://huggingface.co/Comfy-Org/MiniMax-Music-3/resolve/main/text_encoders/minimax_music3_text_encoder_pruned_int8_convrot.safetensors",
+    "vae": "https://huggingface.co/Comfy-Org/MiniMax-Music-3/resolve/main/vae/minimax_music3_dav.safetensors"
+  }
+}

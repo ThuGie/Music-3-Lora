@@ -1,0 +1,40 @@
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+
+# Local machine config & jobs (keep examples)
+config/settings.json
+jobs/*.json
+!config/settings.example.json
+!config/examples/
+
+# Training artifacts & media
+output/
+logs/
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+*.bin
+datasets/**/*.mp3
+datasets/**/*.wav
+datasets/**/*.flac
+datasets/**/*.ogg
+datasets/**/*.m4a
+datasets/**/*.aac
+datasets/**/*
+!datasets/README.md
+datasets - kopie/
+
+# IDE / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini

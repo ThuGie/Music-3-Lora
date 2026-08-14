@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MiniMax Music 3 LoRA</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="logo">M3</div>
+      <div class="brand-copy">
+        <strong>Music 3 LoRA</strong>
+        <div class="muted">fp16 DiT trainer</div>
+      </div>
+    </div>
+    <nav>
+      <button data-view="jobs" class="active">Jobs</button>
+      <button data-view="datasets">Datasets</button>
+      <button data-view="new">New Job</button>
+      <button data-view="settings">Settings</button>
+    </nav>
+    <div class="sidebar-foot">127.0.0.1:8676 · fp16 DiT</div>
+  </aside>
+  <main>
+    <section id="view-jobs" class="view">
+      <header class="page-head">
+        <h1>Jobs</h1>
+        <button class="primary" data-go="new">New Job</button>
+      </header>
+      <div id="jobs-list" class="job-list"></div>
+    </section>
+
+    <section id="view-datasets" class="view hidden">
+      <header class="page-head">
+        <h1>Datasets</h1>
+        <div class="row">
+          <button id="ds-new" class="btn-ghost">New dataset</button>
+          <button id="ds-upload" class="primary">Add audio</button>
+          <button id="ds-import" class="btn-ghost">Import folder</button>
+          <button id="ds-reveal" class="btn-ghost">Explorer</button>
+          <input id="ds-file-input" type="file" accept="audio/*,.mp3,.wav,.flac,.ogg,.m4a" multiple hidden />
+        </div>
+      </header>
+
+      <div id="ds-folders" class="ds-folders"></div>
+      <div id="ds-drop" class="ds-drop">Drop audio here · MP3 WAV FLAC OGG M4A</div>
+
+      <div class="ds-panel">
+        <div class="ds-panel-head">
+          <div>
+            <h2 id="ds-title">No dataset selected</h2>
+            <div id="ds-meta" class="muted"></div>
+            <div id="ds-stats" class="ds-stats"></div>
+          </div>
+          <div class="row">
+            <button id="ds-apply" class="btn-ghost" title="Writes the default Music 3 caption template into song.txt for clips that have no caption yet.">Fill missing captions</button>
+            <button id="ds-use-job" class="primary">Use in job</button>
+            <button id="ds-delete-folder" class="btn-ghost">Delete</button>
+          </div>
+        </div>
+
+        <div class="ds-layout">
+          <div id="ds-clips" class="ds-clips"></div>
+          <div class="ds-editor">
+            <div class="ds-editor-head">
+              <h2 id="ds-clip-name">Select a clip</h2>
+              <div class="row">
+                <button id="ds-save" class="primary">Save</button>
+                <button id="ds-rename" class="btn-ghost">Rename</button>
+                <button id="ds-delete-clip" class="btn-ghost">Delete</button>
+              </div>
+            </div>
+            <label><span>Trigger word <span class="muted">song.txt custom_tag</span></span>
+              <input id="ds-trigger" class="field" placeholder="myvoice" />
+            </label>
+            <audio id="ds-player" controls></audio>
+            <canvas id="ds-wave" height="56"></canvas>
+            <label><span>Caption</span>
+              <textarea id="ds-caption" class="field" placeholder="Production description…"></textarea>
+            </label>
+            <div class="ds-meta-grid">
+              <label><span>Genre</span><input id="ds-genre" class="field" placeholder="pop, ballad" /></label>
+              <label><span>BPM</span><input id="ds-bpm" class="field" placeholder="80" /></label>
+              <label><span>Key</span><input id="ds-key" class="field" placeholder="D minor" /></label>
+              <label><span>Signature</span><input id="ds-signature" class="field" placeholder="4/4" /></label>
+              <label class="check ds-check"><input id="ds-instrumental" type="checkbox" /><span>Instrumental</span></label>
+            </div>
+            <label><span>Lyrics <span class="muted">Verse / Chorus → [Verse]</span></span>
+              <textarea id="ds-lyrics" class="field" placeholder="[Verse]&#10;…&#10;&#10;[Chorus]&#10;…"></textarea>
+            </label>
+            <div id="ds-preview" class="ds-preview muted"></div>
+            <button id="ds-apply-trigger" class="btn-ghost">Apply trigger to all clips</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="view-new" class="view hidden">
+      <header class="page-head">
+        <h1 id="editor-title">New Job</h1>
+        <div class="row">
+          <button id="tab-form" class="tab active">Guided form</button>
+          <button id="tab-json" class="tab">Advanced JSON</button>
+          <button id="save-job" class="primary">Save job</button>
+        </div>
+      </header>
+      <div id="job-presets" class="preset-row">
+        <span class="muted">Presets:</span>
+        <button type="button" class="btn-ghost" data-preset="speed">Speed (16s crop)</button>
+        <button type="button" class="btn-ghost" data-preset="quality">Quality (full + EMA)</button>
+        <button type="button" class="btn-ghost" data-preset="12gb">12GB safe</button>
+        <button type="button" class="btn-ghost" data-preset="nosample">No mid-train samples</button>
+      </div>
+      <form id="job-form" class="cards"></form>
+      <textarea id="job-json" class="json-editor hidden" spellcheck="false"></textarea>
+      <div id="vram-bench-card" class="card vram-bench-card">
+        <h2>VRAM benchmark</h2>
+        <p class="muted">
+          Tries DAV window sizes (and Hybrid-LM) against a VRAM budget. When it finishes, press
+          <strong>Apply recommended</strong> to write the safe settings into this job.
+        </p>
+        <div class="grid vram-bench-controls">
+          <label><span>Max VRAM fraction</span>
+            <input id="bench-max-frac" class="field" type="number" min="0.4" max="0.95" step="0.05" value="0.75" />
+          </label>
+          <label><span>Or max GiB (optional)</span>
+            <input id="bench-max-gb" class="field" type="number" min="0" step="0.1" placeholder="e.g. 10.5" />
+          </label>
+          <label class="check"><span>Probe text encoder</span>
+            <input id="bench-probe-text" type="checkbox" checked />
+          </label>
+        </div>
+        <div class="row">
+          <button id="bench-run" type="button" class="primary">Run benchmark</button>
+          <button id="bench-stop" type="button" class="btn-ghost">Stop</button>
+          <button id="bench-apply" type="button" class="primary" disabled>Apply recommended</button>
+        </div>
+        <div id="bench-status" class="muted">Idle</div>
+        <div id="bench-summary" class="bench-summary"></div>
+        <div class="bar"><div id="bench-bar" class="bar-fill" style="width:0%"></div></div>
+        <table id="bench-table" class="bench-table">
+          <thead>
+            <tr><th>Trial</th><th>Peak</th><th>Time</th><th>Result</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <pre id="bench-log" class="log bench-log"></pre>
+      </div>
+    </section>
+
+    <section id="view-run" class="view hidden">
+      <header class="page-head">
+        <h1 id="run-title">Live Run</h1>
+        <div class="row">
+          <button id="back-jobs" type="button" class="btn-ghost">← Jobs</button>
+          <button id="start-job" class="primary">Start</button>
+          <button id="force-sample" type="button" class="btn-ghost">Force Sample</button>
+          <button id="stop-job" class="btn-ghost">Stop</button>
+        </div>
+      </header>
+      <div class="run-pipeline" id="run-pipeline"></div>
+      <div class="run-progress card" id="run-progress">
+        <div class="run-progress-head">
+          <div>
+            <div class="run-message-row">
+              <span id="run-status-pill" class="run-pill">idle</span>
+              <div id="run-message" class="run-message">Idle</div>
+            </div>
+            <div id="run-detail" class="muted"></div>
+          </div>
+          <div class="run-percent-wrap">
+            <div id="run-percent" class="run-percent">0%</div>
+            <div id="run-finish" class="run-finish muted"></div>
+          </div>
+        </div>
+        <div class="bar"><div id="run-bar" class="bar-fill"></div></div>
+        <div id="run-eta" class="muted"></div>
+        <div class="run-health-row">
+          <div id="run-health" class="run-health"></div>
+          <svg id="run-spark" class="run-spark" viewBox="0 0 120 28" width="120" height="28" aria-label="MA sparkline"></svg>
+        </div>
+        <div id="run-live" class="run-live">Waiting for the next train tick…</div>
+      </div>
+
+      <div class="stats stats-primary" id="run-stats-primary">
+        <div class="stat" data-stat="status"><span class="muted">Status</span><b id="st-status">—</b></div>
+        <div class="stat" data-stat="phase"><span class="muted">Phase</span><b id="st-phase">—</b></div>
+        <div class="stat" data-stat="count"><span class="muted" id="st-count-label">Step</span><b id="st-count">—</b></div>
+        <div class="stat" data-stat="loss"><span class="muted">Step loss</span><b id="st-loss">—</b><small id="st-loss-delta" class="stat-delta"></small></div>
+        <div class="stat" data-stat="ma"><span class="muted">MA5</span><b id="st-ma">—</b><small id="st-ma-delta" class="stat-delta"></small></div>
+        <div class="stat stat-clickable" data-stat="best" id="stat-best" title="Open best LoRA in Explorer">
+          <span class="muted">Best <span class="stat-action">open</span></span>
+          <b id="st-best">—</b>
+          <small id="st-best-step" class="stat-sub">—</small>
+          <small id="st-best-ago" class="stat-delta"></small>
+        </div>
+        <div class="stat" data-stat="vram"><span class="muted">VRAM</span><b id="st-vram">—</b><small id="st-vram-hint" class="stat-delta"></small></div>
+        <div class="stat" data-stat="eta"><span class="muted">Phase ETA</span><b id="st-eta">—</b></div>
+      </div>
+
+      <details class="run-fold card" id="fold-stats" data-panel="stats">
+        <summary class="run-fold-summary">More stats · LR, pace, accum, sigma…</summary>
+        <div class="stats stats-more" id="run-stats">
+          <div class="stat"><span class="muted">LR</span><b id="st-lr">—</b></div>
+          <div class="stat"><span class="muted">s/step</span><b id="st-pace">—</b></div>
+          <div class="stat"><span class="muted">Elapsed</span><b id="st-elapsed">—</b></div>
+          <div class="stat"><span class="muted">Next</span><b id="st-next">—</b></div>
+          <div class="stat"><span class="muted">Action</span><b id="st-action">—</b></div>
+          <div class="stat"><span class="muted">Accum</span><b id="st-micro">—</b></div>
+          <div class="stat"><span class="muted">Window</span><b id="st-window">—</b></div>
+          <div class="stat"><span class="muted">Holdout</span><b id="st-holdout">—</b></div>
+          <div class="stat"><span class="muted">Best metric</span><b id="st-best-metric">—</b></div>
+          <div class="stat"><span class="muted">Sigma</span><b id="st-sigma">—</b></div>
+        </div>
+      </details>
+
+      <p id="run-explain" class="run-explain">
+        Preprocess encodes each song once into DAV latents + text embeddings, then training reuses that cache every step (it does not reload MP3s each step).
+      </p>
+
+      <div class="run-panel-bar row">
+        <span class="muted">Panels</span>
+        <button type="button" class="btn-ghost" data-fold-toggle="log">Toggle console</button>
+        <button type="button" class="btn-ghost" data-fold-toggle="chart">Toggle chart</button>
+        <button type="button" class="btn-ghost" data-fold-toggle="samples">Toggle samples</button>
+        <button type="button" class="btn-ghost" data-fold-toggle="stats">Toggle more stats</button>
+      </div>
+
+      <details class="chart-card run-fold" id="fold-chart" data-panel="chart" open>
+        <summary class="chart-head run-fold-summary">
+          <span class="chart-title-row">
+            <h3>Loss</h3>
+            <span class="chart-legend" aria-hidden="true">
+              <span class="leg leg-loss">step</span>
+              <span class="leg leg-ma">MA filter</span>
+              <span class="leg leg-best">new best</span>
+            </span>
+          </span>
+        </summary>
+        <div class="chart-body">
+          <div class="chart-frame">
+            <canvas id="loss-chart" height="220"></canvas>
+          </div>
+          <p id="chart-hint" class="chart-hint muted">Green MA from step 1. Yellow best markers after best_after_steps.</p>
+        </div>
+      </details>
+
+      <div class="split run-split">
+        <details class="panel-block run-fold" id="fold-log" data-panel="log" open>
+          <summary class="panel-head run-fold-summary">
+            <h3>Console</h3>
+            <span class="fold-hint muted">click header to collapse</span>
+          </summary>
+          <div class="log-toolbar" id="log-filter-bar">
+            <button type="button" class="log-filter active" data-log-filter="all">All</button>
+            <button type="button" class="log-filter" data-log-filter="errors">Errors</button>
+            <button type="button" class="log-filter" data-log-filter="best">Best</button>
+            <button type="button" class="log-filter" data-log-filter="samples">Samples</button>
+            <button type="button" class="log-filter" data-log-filter="steps">Steps</button>
+          </div>
+          <pre id="log-tail" class="log"></pre>
+        </details>
+        <details class="panel-block run-fold" id="fold-samples" data-panel="samples" open>
+          <summary class="panel-head run-fold-summary">
+            <h3>Samples</h3>
+            <span class="fold-hint muted">click to collapse</span>
+          </summary>
+          <div class="sample-toolbar" id="sample-toolbar">
+            <button type="button" class="sample-filter active" data-sample-filter="all">All</button>
+            <button type="button" class="sample-filter" data-sample-filter="pinned">Pinned</button>
+            <button type="button" class="sample-filter" data-sample-filter="latest">Latest step</button>
+          </div>
+          <div id="sample-list" class="sample-list"></div>
+        </details>
+      </div>
+    </section>
+
+    <section id="view-settings" class="view hidden">
+      <header class="page-head">
+        <h1>Settings</h1>
+        <button id="save-settings" class="primary">Save</button>
+      </header>
+      <p class="page-intro">Model weight paths only. This trainer does not import ComfyUI Python — point at the safetensors you already have.</p>
+      <form id="settings-form" class="cards"></form>
+    </section>
+  </main>
+  <div id="tooltip" class="tooltip" hidden></div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <script src="/app.js"></script>
+</body>
+</html>

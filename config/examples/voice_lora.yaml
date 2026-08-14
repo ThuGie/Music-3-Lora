@@ -1,0 +1,101 @@
+job:
+  name: voice_lora
+  device: cuda
+  output_path: ""
+
+trigger:
+  word: myvoice
+  caption_template: |
+    Global Metadata: studio vocal recording, dry close-mic, original mix.
+
+    Vocal Details: [trigger], distinctive singer identity, keep the original vocal timbre, phrasing, accent, and emotion.
+
+    Arrangement: follow the reference recording.
+
+dataset:
+  folder: ""
+  sample_rate: 44100
+  chunk_seconds: 45
+  chunk_overlap_seconds: 2
+  caption_dropout_rate: 0.05
+  shuffle: true
+  vocal_forward: false
+  lyrics_fallback: |
+    [Verse]
+    (vocals)
+
+    [Chorus]
+    (vocals)
+
+network:
+  type: lora
+  linear_rank: 32
+  linear_alpha: 32
+  dropout: 0.0
+  target_modules:
+    - to_qkv
+    - to_out
+    - ff.ff.0.proj
+    - ff.ff.2
+  only_if_contains: []
+  ignore_if_contains: []
+
+train:
+  steps: 3000
+  epochs: null
+  batch_size: 1
+  gradient_accumulation: 4
+  learning_rate: 0.0001
+  lr_scheduler: constant
+  warmup_steps: 0
+  optimizer: adamw8bit
+  weight_decay: 0.01
+  max_grad_norm: 1.0
+  dtype: bf16
+  gradient_checkpointing: true
+  cache_text_embeddings: true
+  unload_text_encoder: true
+  noise_scheduler: flowmatch
+  timestep_sampling: sigmoid
+  seed: 42
+  resume_from: ""
+
+save:
+  every_n_steps: 250
+  max_checkpoints: 4
+  dtype: bf16
+  copy_to_comfy: true
+
+sample:
+  every_n_steps: 250
+  skip_first: false
+  force_first: true
+  disable: false
+  duration_seconds: 20
+  cfg: 1.7
+  sampler_steps: 30
+  seed: 1234
+  prompts:
+    - caption: |
+        Global Metadata: pop ballad, 80 BPM, intimate.
+
+        Vocal Details: [trigger], lead singer, close-mic, emotional.
+
+        Arrangement: piano and soft drums.
+      lyrics: |
+        [Verse]
+        I can hear my voice in this song
+
+        [Chorus]
+        This is how I sound
+
+model:
+  dit_path: ""
+  text_encoder_path: ""
+  vae_path: ""
+  dav_encoder_path: ""
+  low_vram: false
+
+logging:
+  every_n_steps: 10
+  tensorboard: false
