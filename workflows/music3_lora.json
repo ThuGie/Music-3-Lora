@@ -179,7 +179,7 @@
       "title": "Music 3 Voice LoRA",
       "properties": {},
       "widgets_values": [
-        "## MiniMax Music 3 + voice LoRA\n\n1. Put `music3_voice_<job>.safetensors` in `models/loras/minimax_music3/` (the trainer copies it there).\n2. Select that file on **LoraLoader**. Strength **0.7–1.1**. CLIP strength stays **0** (DiT-only LoRA).\n3. Replace `TRIGGER_WORD` in Vocal Details with your job trigger (for example `thugie_voice`).\n4. If native LoraLoader prints missing keys, use the fallback node `MiniMaxMusic3LoraLoader` from `ComfyUI-MiniMax-Music3-LoRA`.\n\nSampler matches the official template: euler / simple / 30 / cfg 1.7."
+        "## MiniMax Music 3 + voice LoRA\n\n1. Put `music3_voice_<job>.safetensors` in `models/loras/minimax_music3/` (the trainer copies it there).\n2. Select that file on **LoraLoader**. Strength **0.7–1.1**. CLIP strength stays **0** (DiT-only LoRA).\n3. Replace `TRIGGER_WORD` in Vocal Details with your job trigger (for example `myvoice`).\n4. If native LoraLoader prints missing keys, use the fallback node `MiniMaxMusic3LoraLoader` from `ComfyUI-MiniMax-Music3-LoRA`.\n\nSampler matches the official template: euler / simple / 30 / cfg 1.7."
       ],
       "color": "#222",
       "bgcolor": "#000"
