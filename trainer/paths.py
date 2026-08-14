@@ -37,6 +37,7 @@ DEFAULT_SETTINGS = {
         'dit': 'https://huggingface.co/Comfy-Org/MiniMax-Music-3/resolve/main/diffusion_models/minimax_music3_dit_fp16.safetensors',
         'text_encoder': 'https://huggingface.co/Comfy-Org/MiniMax-Music-3/resolve/main/text_encoders/minimax_music3_text_encoder_pruned_int8_convrot.safetensors',
         'vae': 'https://huggingface.co/Comfy-Org/MiniMax-Music-3/resolve/main/vae/minimax_music3_dav.safetensors',
+        'dav_encoder': 'https://huggingface.co/MiniMaxAI/MiniMax-Music3/resolve/main/dav.pth',
     },
 }
 
@@ -124,16 +125,6 @@ def resolve_model_paths(settings: dict[str, Any]) -> dict[str, Any]:
     models_root = settings.get('models_root')
     if models_root:
         extra.append(Path(models_root))
-    user_data = settings.get('comfyui_user_data') or settings.get('workflows_copy_dir')
-    if user_data:
-        # Older installs stored models under a Comfy user-data tree; still honor if set.
-        candidate = Path(user_data)
-        if candidate.name == 'workflows':
-            candidate = candidate.parents[2] / 'models' if len(candidate.parents) >= 2 else candidate
-        elif (candidate / 'models').is_dir():
-            candidate = candidate / 'models'
-        if candidate.exists():
-            extra.append(candidate)
     changed = False
     for key, relative in MODEL_RELATIVE.items():
         current = Path(settings.get(key) or '')
@@ -169,6 +160,10 @@ def load_settings() -> dict[str, Any]:
         data = json.loads(SETTINGS_PATH.read_text(encoding='utf-8'))
         merged = dict(DEFAULT_SETTINGS)
         merged.update(data)
+        merged['model_urls'] = {
+            **DEFAULT_SETTINGS.get('model_urls', {}),
+            **(data.get('model_urls') or {}),
+        }
         data = merged
     before = json.dumps(data, sort_keys=True)
     data = resolve_model_paths(data)

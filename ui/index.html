@@ -93,6 +93,9 @@
             <label><span>Lyrics <span class="muted">Verse / Chorus → [Verse]</span></span>
               <textarea id="ds-lyrics" class="field" placeholder="[Verse]&#10;…&#10;&#10;[Chorus]&#10;…"></textarea>
             </label>
+            <label><span>Source group <span class="muted">same recording for holdout</span></span>
+              <input id="ds-source-group" class="field" placeholder="song-01" />
+            </label>
             <div id="ds-preview" class="ds-preview muted"></div>
             <button id="ds-apply-trigger" class="btn-ghost">Apply trigger to all clips</button>
           </div>
@@ -111,6 +114,7 @@
       </header>
       <div id="job-presets" class="preset-row">
         <span class="muted">Presets:</span>
+        <button type="button" class="btn-ghost" data-preset="identity">Voice identity</button>
         <button type="button" class="btn-ghost" data-preset="speed">Speed (16s crop)</button>
         <button type="button" class="btn-ghost" data-preset="quality">Quality (full + EMA)</button>
         <button type="button" class="btn-ghost" data-preset="12gb">12GB safe</button>
@@ -285,7 +289,7 @@
         <h1>Settings</h1>
         <button id="save-settings" class="primary">Save</button>
       </header>
-      <p class="page-intro">Model weight paths only. This trainer does not import ComfyUI Python — point at the safetensors you already have.</p>
+      <p class="page-intro">Native ComfyUI integration only. Set paths under <code>C:\diffusioncomfy</code>, inspect required weights, and explicitly confirm downloads when a checkpoint is missing.</p>
       <form id="settings-form" class="cards"></form>
     </section>
   </main>

@@ -81,6 +81,11 @@ class JobRunner:
             'smoothed_loss': None,
             'best_loss': None,
             'best_step': None,
+            'holdout_loss': None,
+            'holdout_ma': None,
+            'best_metric': '',
+            'warnings': [],
+            'dataset_summary': None,
             'sample_pending': False,
         }
 
@@ -161,6 +166,11 @@ class JobRunner:
                 'smoothed_loss': None,
                 'best_loss': None,
                 'best_step': None,
+                'holdout_loss': None,
+                'holdout_ma': None,
+                'best_metric': '',
+                'warnings': [],
+                'dataset_summary': None,
                 'sample_pending': False,
             })
             self.thread = threading.Thread(target=self._run, args=(config,), daemon=True)
@@ -256,6 +266,7 @@ class JobRunner:
             for key in (
                 'action', 'microbatch', 'window', 'sigma', 'latent_frames',
                 'lr', 'step_seconds', 'smoothed_loss', 'best_loss', 'best_step',
+                'holdout_loss', 'holdout_ma', 'best_metric', 'warnings', 'dataset_summary',
             ):
                 if key in payload:
                     update[key] = payload[key]

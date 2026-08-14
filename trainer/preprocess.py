@@ -23,12 +23,16 @@ from trainer.cache_meta import (
 from trainer.captions import (
     apply_trigger,
     load_clip_meta,
-    majority_trigger,
     resolve_caption,
     resolve_lyrics,
 )
 from trainer.config import JobConfig
 from trainer.dav import encode_audio, load_dav, suggest_invert_window_seconds
+from trainer.dataset_quality import (
+    resolve_dataset_trigger,
+    source_group_for,
+    summarize_dataset,
+)
 from trainer.keys import DAV_SAMPLE_RATE, is_int8_dit_path
 from trainer.models import ensure_music3_models
 
@@ -171,6 +175,7 @@ def _try_recover_latent_records(
                 'cond': str(cond_dir / f'{index:05d}.pt'),
                 'caption': prepared['caption'],
                 'lyrics': prepared['lyrics'],
+                'source_group': prepared['source_group'],
                 'seconds': float(chunk.shape[-1] / sample_rate),
             })
             index += 1
@@ -567,11 +572,13 @@ def _prepare_song(audio_path: Path, config: JobConfig, sample_rate: int, trigger
     )
     caption = resolve_caption(audio_path, config.trigger.caption_template, trigger_word)
     lyrics = resolve_lyrics(audio_path, config.dataset.lyrics_fallback)
+    source_group = source_group_for(audio_path, load_clip_meta(audio_path))
     return {
         'path': audio_path,
         'chunks': chunks,
         'caption': caption,
         'lyrics': lyrics,
+        'source_group': source_group,
         'seconds': float(waveform.shape[-1] / sample_rate),
     }
 
@@ -630,14 +637,41 @@ def preprocess(
     sample_rate = config.dataset.sample_rate or DAV_SAMPLE_RATE
     device = config.job.device if torch.cuda.is_available() and config.job.device == 'cuda' else 'cpu'
 
-    trigger_word = majority_trigger(
-        [load_clip_meta(path) for path in files],
-        config.trigger.word,
-    )
+    metas = [load_clip_meta(path) for path in files]
+    trigger_word = resolve_dataset_trigger(metas, config.trigger.word)
     if trigger_word != config.trigger.word:
         log(f'Trigger word {trigger_word} from song.txt custom_tag (job had {config.trigger.word})')
     else:
         log(f'Trigger word {trigger_word}')
+
+    durations = [audio_duration(path) or 0.0 for path in files]
+    dataset_summary, dataset_warnings = summarize_dataset(
+        files,
+        metas,
+        durations=durations,
+        chunk_seconds=config.dataset.chunk_seconds,
+        overlap_seconds=config.dataset.chunk_overlap_seconds,
+        crop_seconds=config.train.train_crop_seconds,
+    )
+    dataset_summary['trigger'] = trigger_word
+    for warning in dataset_warnings:
+        log(f'Dataset warning: {warning}')
+    progress(
+        phase='preflight',
+        message=(
+            f'Dataset preflight · {dataset_summary["files"]} file(s) · '
+            f'{dataset_summary["source_groups"]} source group(s)'
+        ),
+        detail=(
+            f'{dataset_summary["total_seconds"]:.1f}s audio · '
+            f'~{dataset_summary["estimated_chunks"]} chunks · trigger={trigger_word}'
+        ),
+        progress=0.5,
+        current=0,
+        total=len(files),
+        dataset_summary=dataset_summary,
+        warnings=dataset_warnings,
+    )
 
     status = cache_status(config, files, trigger_word)
     mode = status['mode']
@@ -660,7 +694,7 @@ def preprocess(
         records = list(manifest.get('records') or [])
         progress(phase='text_load', message='Refreshing sample text cond only…', progress=80.0)
         log('Cache latents fresh; rebuilding sample text embeddings only.')
-        ensure_music3_models(log=log)
+        ensure_music3_models(log=log, allow_download=False)
         _encode_text_records(
             config, records, cache, samples_dir, trigger_word, device,
             log, should_stop, progress,
@@ -715,7 +749,7 @@ def preprocess(
             f'Preprocess mode: text_only ({status.get("reason")}) — '
             f'reusing {len(records)} DAV latent(s), rebuilding text cond'
         )
-        ensure_music3_models(log=log)
+        ensure_music3_models(log=log, allow_download=False)
         # Persist DAV index immediately so another stop mid-text still recovers.
         _write_manifest(
             cache, records, files, trigger_word, sample_rate,
@@ -757,8 +791,8 @@ def preprocess(
         current=0,
         total=len(files),
     )
-    log('Checking MiniMax Music 3 weights (download from Hugging Face if missing)...')
-    ensure_music3_models(log=log)
+    log('Checking MiniMax Music 3 weights (use Settings → Download if any are missing)...')
+    ensure_music3_models(log=log, allow_download=False)
     log(f'Preprocess mode: {mode} ({status.get("reason")})')
 
     need_dav = mode in {'full', 'incremental'}
@@ -992,6 +1026,7 @@ def preprocess(
                 rec = copied[0]
                 rec['caption'] = caption
                 rec['lyrics'] = lyrics
+                rec['source_group'] = prepared['source_group']
                 rec['seconds'] = float(chunk.shape[-1] / sample_rate)
                 records.append(rec)
                 log(f'  chunk {index} reused latent ({chunk_i + 1}/{len(chunks)} of song)')
@@ -1072,6 +1107,7 @@ def preprocess(
                 'cond': str(cond_dir / f'{index:05d}.pt'),
                 'caption': caption,
                 'lyrics': lyrics,
+                'source_group': prepared['source_group'],
                 'seconds': float(chunk.shape[-1] / sample_rate),
             })
             dirty_indices.add(index)

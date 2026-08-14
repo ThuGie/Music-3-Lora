@@ -16,7 +16,7 @@ Standalone local trainer with an [Ostris AI Toolkit](https://github.com/ostris/a
 
 - Windows + NVIDIA GPU (CUDA)
 - **CPython 3.11, 3.12, or 3.13** — not the experimental **3.13t** free-threading build (no PyTorch / safetensors wheels)
-- [Comfy-Org MiniMax Music 3](https://huggingface.co/Comfy-Org/MiniMax-Music-3) weights in your ComfyUI `models/` tree
+- [Comfy-Org MiniMax Music 3](https://huggingface.co/Comfy-Org/MiniMax-Music-3) weights in your ComfyUI `models/` tree (or download them from the Settings page after confirming)
 - Optional: MiniMax `dav.pth` (full Flow-VAE encoder). Comfy’s DAV file is decoder-only; without an encoder, preprocess inverts latents (slower)
 
 ## Quick start
@@ -24,9 +24,10 @@ Standalone local trainer with an [Ostris AI Toolkit](https://github.com/ostris/a
 1. Clone this repo
 2. Run `start.bat` (creates `.venv`, installs CUDA PyTorch + deps, opens the UI)
 3. Open [http://127.0.0.1:8676](http://127.0.0.1:8676)
-4. **Settings** → set **models root** (your Comfy `models` folder) and optional LoRA / workflow copy dirs
-5. **Datasets** → create a folder, add audio, edit captions
-6. **New Job** → pick the dataset, save, then **Start** from Jobs (use **Live** while training)
+4. **Settings** → set **models root** (for this machine: `C:\diffusioncomfy\models`) and optional LoRA / workflow copy dirs
+5. **Settings** → inspect the three required checkpoints and press **Download missing required** only when you want the trainer to fetch them from Hugging Face
+6. **Datasets** → create a folder, add audio, edit captions
+7. **New Job** → pick the dataset, save, then **Start** from Jobs (use **Live** while training)
 
 ### Low disk on C:
 
@@ -81,6 +82,7 @@ key: D minor
 signature: 4/4
 is_instrumental: false
 custom_tag: myvoice
+source_group: song-01
 lyrics:
 Verse
 …
@@ -88,7 +90,13 @@ Chorus
 …
 ```
 
-`[trigger]` in captions is replaced with `custom_tag` / the job trigger. Audio is resampled to **44.1 kHz stereo**.
+`[trigger]` in captions is replaced with the dataset’s one canonical trigger. If sidecars contain different trigger values, preprocessing stops before any expensive cache work; use **Apply trigger to all clips**. Audio is resampled to **44.1 kHz stereo**.
+
+### Dataset recipe
+
+Use **5–10 varied full songs** from the same singer when possible. One song is a smoke test and usually teaches arrangement or performance memorization rather than a robust identity. If full songs are unavailable, use **5–20 manually cut clips of 20–60 seconds**, and set the same `source_group` in each sidecar when several cuts came from one recording. This lets holdout validation keep related cuts together.
+
+The default recipe uses 45-second cache chunks and randomized 16-second training crops. Keep captions consistent, include the same trigger in every clip, and put that exact literal in **Vocal Details** at inference. For a mixed song, enable vocal-forward preprocessing only when you accept its extra dependency and artifacts; isolated vocal stems are preferable.
 
 ## Jobs & Live Run
 
@@ -112,7 +120,8 @@ Solid starting point (Speed-style):
 - **adamw8bit**, LR **1e-4**, constant schedule
 - batch 1, grad accum **4**, bf16, gradient checkpointing
 - **train_crop_seconds: 16** + crop coverage
-- keep_best on train MA
+- use the **Voice identity** preset when you have at least 3 source groups; it enables group-aware 20% holdout validation
+- keep_best on train MA, or on holdout when the preset has a valid group split
 
 Optional: Quality preset (full crop, EMA 0.999, cosine + warmup), or holdout validation when you have several chunks.
 
@@ -129,7 +138,7 @@ Output: `output/jobs/<name>/lora/music3_voice_<name>.safetensors` (+ `_best`, st
 
 On launch, the trainer can copy `workflows/music3_lora.json` into your Comfy workflows folder (set **workflows copy dir** in Settings). That graph adds `LoraLoader` between `UNETLoader` and `KSampler`.
 
-- Put the trigger in **Vocal Details**
+- Put the exact dataset trigger in **Vocal Details** (not only in Arrangement or lyrics)
 - Strength **0.7–1.1**, CLIP strength **0**
 - Prefer the **best** LoRA file when available
 

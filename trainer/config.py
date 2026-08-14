@@ -90,9 +90,9 @@ class TrainConfig(BaseModel):
     skip_preprocess_if_cached: bool = True
     force_preprocess: bool = False
     force_dav: bool = False
-    # 0 = train on full cached chunks. >0 randomly crops each microbatch to this
-    # many seconds (latent+cond aligned). Big speed win; often better for voice LoRA.
-    train_crop_seconds: float = 0.0
+    # 0 = train on full cached chunks. The default 16s crop keeps voice identity
+    # training varied and affordable; set 0 deliberately when full context matters.
+    train_crop_seconds: float = 16.0
     # Prefer under-sampled regions of each chunk when cropping (Side-Step-like coverage).
     crop_coverage: bool = True
     allow_tf32: bool = True

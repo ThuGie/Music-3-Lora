@@ -193,6 +193,22 @@ const FIELDS = [
 ]
 
 const JOB_PRESETS = {
+  identity: {
+    label: 'Voice identity',
+    patch: {
+      'train.train_crop_seconds': 16,
+      'train.crop_coverage': true,
+      'train.holdout_fraction': 0.2,
+      'train.holdout_every_n_steps': 10,
+      'train.gradient_checkpointing': true,
+      'train.ema_decay': 0,
+      'sample.sample_first': true,
+      'sample.every_n_steps': 100,
+      'sample.duration_seconds': 15,
+      'save.every_n_steps': 50,
+      'save.best_metric': 'holdout',
+    },
+  },
   speed: {
     label: 'Speed',
     patch: {
@@ -1576,11 +1592,19 @@ async function tickRun () {
     forceBtn.disabled = !canForce
     forceBtn.textContent = job.sample_pending ? 'Sample queued…' : 'Force Sample'
   }
+  const datasetNote = job.dataset_summary
+    ? `Dataset: ${job.dataset_summary.files} file(s), ${job.dataset_summary.source_groups} source group(s), ~${job.dataset_summary.estimated_chunks} chunks.`
+    : ''
+  const warningNote = (job.warnings || []).length
+    ? ' Warnings: ' + job.warnings.join(' ')
+    : ''
   setText(
     document.getElementById('run-explain'),
-    isTrain
+    (isTrain
       ? 'Green = improving / at best. Amber = rising or behind best. Red = error / VRAM hot. Yellow spark on Best = new best LoRA written.'
-      : 'Preprocess encodes each song once into DAV latents + text embeddings. This is the slow part without a DAV encoder. Training comes after and reuses the cache.'
+      : 'Preprocess encodes each song once into DAV latents + text embeddings. This is the slow part without a DAV encoder. Training comes after and reuses the cache.')
+      + (datasetNote ? ' ' + datasetNote : '')
+      + warningNote
   )
 
   const now = Date.now()
@@ -1724,11 +1748,37 @@ async function saveJob () {
   alert('Saved ' + name)
 }
 
+function modelStatusCard (data) {
+  if (!data || data.error) {
+    return `<div class="card"><h2>Music 3 checkpoints</h2><p class="warn">${escapeHtml((data && data.error) || 'Status unavailable')}</p></div>`
+  }
+  const rows = (items) => Object.values(items || {}).map((item) => `
+    <div class="model-row">
+      <div><strong>${escapeHtml(item.label)}</strong><div class="muted">${escapeHtml(item.path || 'Set models root first')}</div></div>
+      <span class="${item.ready ? 'ok' : 'warn'}">${item.ready ? 'ready' : 'missing'}</span>
+    </div>`).join('')
+  const requiredKeys = Object.keys(data.models || {})
+  const optionalKeys = Object.keys(data.optional_models || {})
+  const missingRequired = requiredKeys.filter((key) => !(data.models[key] || {}).ready)
+  const missingOptional = optionalKeys.filter((key) => !(data.optional_models[key] || {}).ready)
+  return `<div class="card"><h2>Music 3 checkpoints</h2>
+    <p class="muted">Required native workflow files are downloaded only after you press a confirmation button. The DAV encoder is optional and speeds preprocessing.</p>
+    <div class="model-list">${rows(data.models)}${rows(data.optional_models)}</div>
+    <div class="row">
+      ${missingRequired.length ? `<button type="button" class="primary" data-model-download="${missingRequired.join(',')}">Download missing required</button>` : '<span class="ok">All required checkpoints ready</span>'}
+      ${missingOptional.length ? `<button type="button" class="btn-ghost" data-model-download="${missingOptional.join(',')}">Download optional dav.pth</button>` : ''}
+    </div>
+  </div>`
+}
+
 async function loadSettings () {
   const settings = await api('/api/settings')
+  let models = null
+  try { models = await api('/api/models') } catch (err) { models = { error: err.message } }
   const form = document.getElementById('settings-form')
   const soundOn = localStorage.getItem('m3_notify_sound') !== '0'
   form.innerHTML = `
+    ${modelStatusCard(models)}
     <div class="card"><h2>Comfy / model paths</h2><div class="grid">${SETTING_FIELDS.filter(([k]) => !k.startsWith('notify_')).map(([key, label, type]) => {
       if (type === 'bool') {
         return `<label class="check wide"><input data-s="${key}" type="checkbox" ${settings[key] ? 'checked' : ''}/><span>${label}${help(key)}</span></label>`
@@ -1745,6 +1795,26 @@ async function loadSettings () {
     localStorage.setItem('m3_notify_sound', ev.target.checked ? '1' : '0')
   })
 }
+
+document.getElementById('settings-form').addEventListener('click', async (ev) => {
+  const btn = ev.target.closest('[data-model-download]')
+  if (!btn) return
+  const keys = btn.dataset.modelDownload.split(',').filter(Boolean)
+  if (!keys.length) return
+  if (!confirm('Download the selected Music 3 checkpoint(s) from Hugging Face now?')) return
+  btn.disabled = true
+  try {
+    const result = await api('/api/models/download', {
+      method: 'POST',
+      body: JSON.stringify({ keys }),
+    })
+    await loadSettings()
+    alert(`Downloaded ${result.downloaded.length} checkpoint(s).`)
+  } catch (err) {
+    btn.disabled = false
+    alert(err.message)
+  }
+})
 
 document.querySelectorAll('.sidebar nav button').forEach((btn) => {
   btn.addEventListener('click', async () => {
@@ -1909,6 +1979,7 @@ async function refreshDatasets () {
     root.innerHTML = data.datasets.map((ds) => {
       const bits = [`${ds.clips} clip${ds.clips === 1 ? '' : 's'}`]
       if (ds.missing_captions) bits.push(`${ds.missing_captions} need caption`)
+      if (ds.trigger_conflict) bits.push('trigger conflict')
       return `<button type="button" data-ds="${escapeHtml(ds.name)}" class="${ds.name === dsName ? 'active' : ''}">${escapeHtml(ds.name)} <span class="muted">· ${bits.join(' · ')}</span></button>`
     }).join('')
   }
@@ -1938,7 +2009,10 @@ async function loadDataset (name) {
   }
   document.getElementById('ds-title').textContent = dsData.name
   const triggerNote = dsData.trigger ? ' · trigger ' + dsData.trigger : ''
-  document.getElementById('ds-meta').textContent = `${dsData.path || ''}${triggerNote}`
+  const triggerWarning = dsData.trigger_conflict
+    ? ' · WARNING: conflicting triggers — apply one trigger to all clips before training'
+    : ''
+  document.getElementById('ds-meta').textContent = `${dsData.path || ''}${triggerNote}${triggerWarning}`
   const stats = document.getElementById('ds-stats')
   if (stats) {
     const cap = dsData.missing_captions
@@ -2019,6 +2093,7 @@ function selectClip (clip) {
   document.getElementById('ds-key').value = clip.key || ''
   document.getElementById('ds-signature').value = clip.signature || ''
   document.getElementById('ds-trigger').value = clip.trigger || clip.custom_tag || dsData.trigger || ''
+  document.getElementById('ds-source-group').value = clip.source_group || ''
   document.getElementById('ds-instrumental').checked = Boolean(clip.is_instrumental)
   document.getElementById('ds-player').src = '/api/datasets/' + encodeURIComponent(dsName) + '/files/' + encodeURIComponent(clip.name)
   updatePreview()
@@ -2133,6 +2208,7 @@ document.getElementById('ds-save').addEventListener('click', async () => {
         key: document.getElementById('ds-key').value,
         signature: document.getElementById('ds-signature').value,
         custom_tag: document.getElementById('ds-trigger').value,
+        source_group: document.getElementById('ds-source-group').value,
         is_instrumental: document.getElementById('ds-instrumental').checked,
       }),
     })
