@@ -28,6 +28,7 @@ from trainer.paths import (
     save_settings,
 )
 from trainer.install_comfy import install_comfy_artifacts
+from trainer.models import ALL_MODEL_FILES, download_one, model_status
 from trainer.runtime import RUNNER, _vram_stats
 
 app = FastAPI(title='MiniMax Music 3 LoRA Trainer', version='1.1.0')
@@ -71,6 +72,11 @@ def _job_status(name: str) -> dict:
     eta_seconds = None
     next_phase = None
     next_eta_seconds = None
+    warnings = []
+    dataset_summary = None
+    holdout_loss = None
+    holdout_ma = None
+    best_metric = ''
     lr = None
     step_seconds = None
     smoothed_loss = None
@@ -105,6 +111,11 @@ def _job_status(name: str) -> dict:
         eta_seconds = snap.get('eta_seconds')
         next_phase = snap.get('next_phase')
         next_eta_seconds = snap.get('next_eta_seconds')
+        warnings = snap.get('warnings') or []
+        dataset_summary = snap.get('dataset_summary')
+        holdout_loss = snap.get('holdout_loss')
+        holdout_ma = snap.get('holdout_ma')
+        best_metric = snap.get('best_metric') or ''
         lr = snap.get('lr')
         step_seconds = snap.get('step_seconds')
         smoothed_loss = snap.get('smoothed_loss')
@@ -135,6 +146,9 @@ def _job_status(name: str) -> dict:
                 lr = last.get('lr')
                 step_seconds = last.get('step_seconds')
                 smoothed_loss = last.get('smoothed_loss')
+                holdout_loss = last.get('holdout_loss')
+                holdout_ma = last.get('holdout_ma')
+                best_metric = last.get('best_metric') or ''
                 if last.get('best_loss') is not None:
                     best_loss = last.get('best_loss')
                 if last.get('best_step') is not None:
@@ -168,6 +182,11 @@ def _job_status(name: str) -> dict:
         'eta_seconds': eta_seconds,
         'next_phase': next_phase,
         'next_eta_seconds': next_eta_seconds,
+        'warnings': warnings,
+        'dataset_summary': dataset_summary,
+        'holdout_loss': holdout_loss,
+        'holdout_ma': holdout_ma,
+        'best_metric': best_metric,
         'action': snap.get('action') if snap.get('name') == name else '',
         'microbatch': snap.get('microbatch') if snap.get('name') == name else '',
         'window': snap.get('window') if snap.get('name') == name else '',
@@ -210,6 +229,33 @@ def put_settings(payload: dict):
     current.update(payload)
     save_settings(current)
     return current
+
+
+@app.get('/api/models')
+def get_models():
+    """Return required/optional checkpoint status without downloading anything."""
+    return model_status()
+
+
+@app.post('/api/models/download')
+def download_models(payload: dict | None = None):
+    """Download explicitly selected checkpoints after the UI confirmation."""
+    if RUNNER.is_busy():
+        raise HTTPException(409, 'Stop the active job before downloading or changing model files.')
+    requested = (payload or {}).get('keys') or ['dit', 'text_encoder', 'vae']
+    if isinstance(requested, str):
+        requested = [requested]
+    keys = [str(key) for key in requested]
+    unknown = [key for key in keys if key not in ALL_MODEL_FILES]
+    if unknown:
+        raise HTTPException(400, f'Unknown model key(s): {", ".join(unknown)}')
+    downloaded = []
+    try:
+        for key in keys:
+            downloaded.append(str(download_one(key)))
+    except Exception as err:
+        raise HTTPException(502, str(err)) from err
+    return {'downloaded': downloaded, **model_status()}
 
 
 @app.get('/api/jobs')

@@ -450,6 +450,7 @@ def copy_record_artifacts(old_records: list[dict], new_index_start: int, latents
             'cond': str(cond_dest),
             'caption': old.get('caption', ''),
             'lyrics': old.get('lyrics', ''),
+            'source_group': old.get('source_group', ''),
             'seconds': old.get('seconds', 0.0),
         })
     return out

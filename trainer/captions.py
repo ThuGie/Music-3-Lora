@@ -13,6 +13,7 @@ META_KEYS = (
     'signature',
     'is_instrumental',
     'custom_tag',
+    'source_group',
 )
 
 SECTION_HEAD = re.compile(
@@ -94,6 +95,7 @@ def dump_clip_txt(meta: dict) -> str:
         f'signature: {meta.get("signature", "").strip()}',
         f'is_instrumental: {instrumental}',
         f'custom_tag: {meta.get("custom_tag", "").strip()}',
+        f'source_group: {meta.get("source_group", "").strip()}',
         'lyrics:',
         meta.get('lyrics', '').strip(),
     ]
@@ -189,7 +191,9 @@ def to_music3_caption(meta: dict, template: str) -> str:
 def resolve_caption(audio_path: Path, template: str, trigger_word: str) -> str:
     meta = load_clip_meta(audio_path)
     caption = to_music3_caption(meta, template)
-    return apply_trigger(caption, clip_trigger(meta, trigger_word))
+    # The dataset preflight resolves one canonical trigger.  Missing per-clip
+    # tags inherit it; conflicting tags are rejected before DAV/text caching.
+    return apply_trigger(caption, trigger_word)
 
 
 def resolve_lyrics(audio_path: Path, fallback: str) -> str:

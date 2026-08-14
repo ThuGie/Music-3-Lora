@@ -12,6 +12,7 @@ import torch
 from torch.utils.data import DataLoader, Dataset, Subset
 
 from trainer.config import JobConfig
+from trainer.dataset_quality import group_holdout_indices
 from trainer.dav import load_dav
 from trainer.dit_load import load_dit
 from trainer.flow import flow_target, noisy_latent, process_timestep, sample_sigma
@@ -147,6 +148,13 @@ def _copy_to_comfy(src: Path, job_name: str, *, suffix: str = '') -> Path | None
     return dest
 
 
+def _recommended_lora(last_path: Path, best_path: Path, keep_best: bool) -> Path:
+    """Choose the file that should receive the canonical ComfyUI filename."""
+    if keep_best and best_path.exists():
+        return best_path
+    return last_path
+
+
 def _write_best_meta(path: Path, payload: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, indent=2), encoding='utf-8')
@@ -266,16 +274,24 @@ def train(config: JobConfig, log=print, on_metrics=None, on_progress=None, shoul
     holdout_set = None
     train_set: Dataset = dataset
     if 0.0 < holdout_frac < 0.5 and len(dataset) >= 2:
-        all_idx = list(range(len(dataset)))
-        split_rng = random.Random(int(config.train.seed) + 17)
-        split_rng.shuffle(all_idx)
-        n_hold = max(1, int(round(len(all_idx) * holdout_frac)))
-        n_hold = min(n_hold, len(all_idx) - 1)
-        holdout_indices = sorted(all_idx[:n_hold])
-        train_indices = sorted(all_idx[n_hold:])
-        holdout_set = Subset(dataset, holdout_indices)
-        train_set = Subset(dataset, train_indices)
-        log(f'Holdout {n_hold}/{len(dataset)} chunks reserved for validation best tracking')
+        train_indices, holdout_indices = group_holdout_indices(
+            dataset.records,
+            holdout_frac,
+            int(config.train.seed),
+        )
+        if not holdout_indices:
+            log(
+                'Holdout skipped: need at least 3 source groups. '
+                'Set source_group on manual cuts from the same recording.'
+            )
+        else:
+            holdout_set = Subset(dataset, holdout_indices)
+            train_set = Subset(dataset, train_indices)
+            holdout_groups = len({dataset.records[i].get('source_group') or dataset.records[i].get('audio') for i in holdout_indices})
+            log(
+                f'Holdout {len(holdout_indices)}/{len(dataset)} chunks from '
+                f'{holdout_groups} complete source group(s) reserved for validation best tracking'
+            )
     elif holdout_frac > 0:
         log('Holdout skipped (need at least 2 chunks and holdout_fraction < 0.5)')
 
@@ -373,7 +389,10 @@ def train(config: JobConfig, log=print, on_metrics=None, on_progress=None, shoul
         log(f'Early stop patience={early_stop_patience} steps without MA improvement')
     if start_step >= config.train.steps:
         log(f'Already at step {start_step}/{config.train.steps} — nothing to do (raise train.steps to continue).')
-        return last_path if last_path.exists() else best_path
+        recommended = _recommended_lora(last_path, best_path, keep_best)
+        if config.save.copy_to_comfy and recommended.exists():
+            _copy_to_comfy(recommended, config.job.name)
+        return recommended if recommended.exists() else last_path
     if start_step > 0:
         log(f'Continuing training from step {start_step + 1} → {config.train.steps}')
 
@@ -822,8 +841,11 @@ def train(config: JobConfig, log=print, on_metrics=None, on_progress=None, shoul
     if writer:
         writer.close()
     export_comfy_lora(model, last_path, dtype=save_dtype)
+    recommended = _recommended_lora(last_path, best_path, keep_best)
     if config.save.copy_to_comfy:
-        _copy_to_comfy(last_path, config.job.name)
+        copied = _copy_to_comfy(recommended, config.job.name)
+        if copied:
+            log(f'Canonical ComfyUI LoRA uses {recommended.name} → {copied.name}')
     if keep_best and best_path.exists():
         log(f'Done. Latest {last_path.name} | Best @ step {best_step} MA={best_loss:.5f} -> {best_path.name}')
         return best_path

@@ -11,3 +11,4 @@ tokenizers>=0.20.0
 python-multipart>=0.0.9
 soundfile>=0.12.1
 mutagen>=1.47.0
+huggingface_hub>=0.23.0

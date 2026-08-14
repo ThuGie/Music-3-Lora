@@ -1674,6 +1674,10 @@ input[type="checkbox"] {
   color: #c5cbd6;
 }
 
+.model-list { display: grid; gap: 8px; margin: 12px 0; }
+.model-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; }
+.model-row .muted { overflow-wrap: anywhere; }
+
 @media (max-width: 900px) {
   .ds-layout { grid-template-columns: 1fr; }
 }

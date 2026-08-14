@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import random
 from pathlib import Path
 
 import torch
@@ -61,6 +62,7 @@ def save_train_state(
         'early_stop_bad': int(early_stop_bad),
         'torch_rng': torch.get_rng_state(),
         'cuda_rng': torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
+        'python_rng': random.getstate(),
         'ema_shadow': ema_shadow,
         'coverage': coverage or {},
     }
@@ -160,6 +162,12 @@ def apply_lora_and_optimizer(model, optimizer, lora_path: str | None, state: dic
             log('Restored RNG state')
         except Exception as err:
             log(f'RNG state not restored ({err})')
+    if state and state.get('python_rng') is not None:
+        try:
+            random.setstate(state['python_rng'])
+            log('Python RNG state restored')
+        except Exception as err:
+            log(f'Python RNG state not restored ({err})')
 
 
 class LoRAEMA:
