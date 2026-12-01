@@ -212,4 +212,4 @@ class LoRAEMA:
             return
         for key, value in blob.items():
             if key in self.shadow:
-                self.shadow[key] = value.float().clone()
+                self.shadow[key] = value.to(self.shadow[key], copy=True)

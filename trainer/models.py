@@ -61,14 +61,19 @@ ALL_MODEL_FILES = {**MODEL_FILES, **OPTIONAL_MODEL_FILES}
 _DOWNLOAD_LOCK = threading.Lock()
 
 
-def _dest(spec: dict, settings: dict) -> Path:
-    configured = Path(settings.get(spec['settings_key']) or '')
-    if configured.name:
-        configured.parent.mkdir(parents=True, exist_ok=True)
-        return configured
+def resolve_model_path(spec: dict, settings: dict) -> Path | None:
+    configured = (settings.get(spec['settings_key']) or '').strip()
+    if configured and Path(configured).name:
+        return Path(configured)
     models_root = (settings.get('models_root') or '').strip()
     if models_root:
-        dest = Path(models_root) / spec['filename']
+        return Path(models_root) / spec['filename']
+    return None
+
+
+def _dest(spec: dict, settings: dict) -> Path:
+    dest = resolve_model_path(spec, settings)
+    if dest is not None:
         dest.parent.mkdir(parents=True, exist_ok=True)
         return dest
     raise RuntimeError(

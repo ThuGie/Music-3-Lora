@@ -340,6 +340,8 @@ class MiniMaxMusic3HybridAR(nn.Module):
         if self.offload_layers:
             self.embed_tokens_prefill.to('cpu')
         decode_limit = min(int(max_audio_frames), MAX_AUDIO_FRAMES)
+        if decode_limit < 1:
+            raise ValueError('MiniMax Music 3 requires at least one audio frame')
         if on_progress:
             on_progress({
                 'phase': 'prefill',
@@ -381,11 +383,23 @@ class MiniMaxMusic3HybridAR(nn.Module):
                 'offload_mode': self.offload_mode,
             })
 
-        for frame_index in range(decode_limit + 1):
+        cuda_device = device.type == 'cuda'
+        pending_code = torch.empty(1, dtype=torch.long, device='cpu', pin_memory=cuda_device)
+        pending_event = torch.cuda.Event() if cuda_device else None
+        pending_frame = None
+        # The prefill step has no output frame. The final iteration drains the pending frame.
+        for frame_index in range(decode_limit + 2):
             if should_stop and should_stop():
                 raise InterruptedError('stopped')
-            if len(hidden_frames) >= decode_limit:
-                break
+            if frame_index:
+                if pending_event is not None:
+                    pending_event.synchronize()
+                if pending_code.item() == 0:
+                    break
+                if pending_frame is not None:
+                    hidden_frames.append(pending_frame)
+                if len(hidden_frames) >= decode_limit:
+                    break
 
             if self.offload_layers:
                 self.lm_head_pruned.to(device)
@@ -394,10 +408,14 @@ class MiniMaxMusic3HybridAR(nn.Module):
                 self.lm_head_pruned.to('cpu')
             guided = self._guided_c0(logits, cfg_scale, top_k)
             code_or_stop = sample_topk(guided, top_k, generator)
-            is_stop = code_or_stop == 0
-            # Keep generating to decode_limit. Training cond must match audio length;
-            # checking stop with .item() also synced the GPU every frame (~8 min/45s chunk).
-            c0 = torch.where(is_stop, torch.zeros_like(code_or_stop), code_or_stop - 1).repeat(2)
+            # Record the copy before the remaining frame work so checking the token
+            # next iteration waits only for the copy, without draining the stream.
+            pending_code.copy_(code_or_stop, non_blocking=cuda_device)
+            if pending_event is not None:
+                pending_event.record(torch.cuda.current_stream(device))
+            elif pending_code.item() == 0:
+                break
+            c0 = (code_or_stop - 1).clamp_min(0).repeat(2)
             if self.offload_layers:
                 self.embed_tokens_audio.to(device)
             c0_embed = self._embed_c0(c0, dtype)
@@ -406,7 +424,7 @@ class MiniMaxMusic3HybridAR(nn.Module):
             codes, depth_hidden = self._depth_codes(last_hidden, c0, c0_embed, generator, dtype, cfg_scale, top_k)
             frame_hidden = torch.cat((last_hidden[:1].detach(), depth_hidden), dim=-1)
             if frame_index > 0:
-                hidden_frames.append(frame_hidden[0])
+                pending_frame = frame_hidden[0]
 
             if self.offload_layers:
                 self.embed_tokens_audio.to(device)
@@ -421,7 +439,6 @@ class MiniMaxMusic3HybridAR(nn.Module):
             done_frames = len(hidden_frames)
             if on_progress and (
                 done_frames <= 2
-                or done_frames == decode_limit
                 or done_frames % 50 == 0
                 or frame_index == 0
             ):
@@ -439,9 +456,26 @@ class MiniMaxMusic3HybridAR(nn.Module):
                     'offload_mode': self.offload_mode,
                 })
 
-        if not hidden_frames:
-            raise ValueError('MiniMax Music 3 generated zero audio frames')
-        return torch.stack(hidden_frames).to(device='cpu')
+        if hidden_frames:
+            result = torch.stack(hidden_frames).cpu()
+            if result.shape[0] < decode_limit:
+                padding = result[-1:].expand(decode_limit - result.shape[0], -1)
+                result = torch.cat((result, padding), dim=0)
+        else:
+            result = torch.zeros((decode_limit, last_hidden.shape[-1] * self.num_codebooks), dtype=dtype)
+        if on_progress:
+            on_progress({
+                'phase': 'decode',
+                'frame': decode_limit,
+                'frames': decode_limit,
+                'message': (
+                    f'Hybrid-LM stopped after {len(hidden_frames)} frames, padded to {decode_limit}'
+                    if len(hidden_frames) < decode_limit else 'Hybrid-LM decode complete'
+                ),
+                'cpu_offload': self.cpu_offload,
+                'offload_mode': self.offload_mode,
+            })
+        return result
 
 
 def _strip_model_prefix(state: dict[str, Tensor]) -> dict[str, Tensor]:

@@ -1,6 +1,7 @@
 # Torch / torchaudio are installed by start.bat from the CUDA wheel index.
 # Keep this file wheel-friendly: no source builds (safetensors/tokenizers need Rust).
 safetensors>=0.4.5
+comfy-kitchen>=0.2.31
 fastapi>=0.115.0
 uvicorn[standard]>=0.32.0
 pydantic>=2.7.0
