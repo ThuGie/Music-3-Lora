@@ -1,6 +1,6 @@
 # MiniMax Music 3 Voice LoRA
 
-Standalone local trainer with an [Ostris AI Toolkit](https://github.com/ostris/ai-toolkit)-style web UI. Drop in audio, caption it, train a LoRA on ComfyUI’s **MiniMax Music 3 fp16 DiT**, and load the result with stock `LoraLoader`.
+Standalone local trainer with an [Ostris AI Toolkit](https://github.com/ostris/ai-toolkit)-style web UI. Drop in audio, caption it, train a LoRA on ComfyUI’s **MiniMax Music 3 fp16 DiT**, and export adapters in a format that stock `LoraLoader` can load.
 
 ![Jobs](docs/screenshots/jobs.png)
 
@@ -29,6 +29,8 @@ Standalone local trainer with an [Ostris AI Toolkit](https://github.com/ostris/a
 5. **Settings** → inspect the three required checkpoints and press **Download missing required** only when you want the trainer to fetch them from Hugging Face
 6. **Datasets** → create a folder, add audio, edit captions
 7. **New Job** → pick the dataset, GPU preset, save, then **Start** from Jobs (**Live** works while training and after the job finishes)
+
+If an existing installation reports a missing `comfy_kitchen` module, set `MINIMAX_REINSTALL=1` in Command Prompt and run `start.bat` once to refresh its dependencies.
 
 ### Low disk on C:
 
@@ -143,6 +145,8 @@ On launch, the trainer can copy `workflows/music3_lora.json` into your Comfy wor
 - Put the exact dataset trigger in **Vocal Details** (not only in Arrangement or lyrics)
 - Strength **0.7–1.1**, CLIP strength **0**
 - Prefer the **best** LoRA file when available
+
+Stock loading verifies adapter compatibility at the file level. The trainer builds conditioning from captions and lyrics, so the generated plan can differ from the target recording. An audible effect in trainer previews can vary in stock inference, especially for voice identity. Compare the base model and adapter with the same prompt, seed, and sampler settings before judging an export. See [issue #6](https://github.com/ThuGie/Music-3-Lora/issues/6) for the ongoing investigation.
 
 Fallback node pack: `comfy_nodes/ComfyUI-MiniMax-Music3-LoRA` (only if stock `LoraLoader` misses keys). Set **custom nodes dir** in Settings to auto-copy.
 

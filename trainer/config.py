@@ -10,6 +10,7 @@ import yaml
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from trainer.keys import DAV_SAMPLE_RATE, DEFAULT_LORA_TARGETS
+from trainer.models import ALL_MODEL_FILES, resolve_model_path
 from trainer.paths import public_path, resolve_app_path, safe_job_name
 
 
@@ -210,14 +211,16 @@ class JobConfig(BaseModel):
     logging: LoggingConfig = Field(default_factory=LoggingConfig)
 
     def apply_settings_defaults(self, settings: dict[str, Any]) -> 'JobConfig':
-        if not self.model.dit_path or not Path(self.model.dit_path).exists():
-            self.model.dit_path = settings.get('dit_path', '')
-        if not self.model.text_encoder_path or not Path(self.model.text_encoder_path).exists():
-            self.model.text_encoder_path = settings.get('text_encoder_path', '')
-        if not self.model.vae_path or not Path(self.model.vae_path).exists():
-            self.model.vae_path = settings.get('vae_path', '')
-        if not self.model.dav_encoder_path:
-            self.model.dav_encoder_path = settings.get('dav_encoder_path', '')
+        for spec in ALL_MODEL_FILES.values():
+            field = spec['settings_key']
+            current = getattr(self.model, field)
+            if current and (not spec['required'] or Path(current).is_file()):
+                continue
+            resolved = resolve_model_path(spec, settings)
+            if resolved is not None and (spec['required'] or settings.get(field) or resolved.is_file()):
+                setattr(self.model, field, str(resolved))
+            else:
+                setattr(self.model, field, '')
         if not self.job.output_path:
             out = resolve_app_path(settings.get('output_dir'), default='./output') / 'jobs' / self.job.name
             self.job.output_path = public_path(out)

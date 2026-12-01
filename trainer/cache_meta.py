@@ -78,6 +78,7 @@ def settings_fingerprint(config: JobConfig, trigger_word: str) -> dict:
         'dav_invert_steps': int(config.preprocess.dav_invert_steps),
         # Old caches capped Hybrid-LM to train_crop (prefix of a longer DAV tile).
         'text_span': 'full_chunk',
+        'ar_stop_policy': 'terminal_padding',
     }
 
 
@@ -349,7 +350,7 @@ def cache_status(
         }
 
     # Text-encoder / seed changes only need text re-cache; keep DAV.
-    text_rebuild_keys = ('text_encoder_path', 'cache_text_embeddings', 'seed', 'text_span')
+    text_rebuild_keys = ('text_encoder_path', 'cache_text_embeddings', 'seed', 'text_span', 'ar_stop_policy')
     text_settings_changed = any(
         not _fingerprint_value_equal(old_settings, settings, key)
         for key in text_rebuild_keys
